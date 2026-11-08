@@ -47,6 +47,10 @@ internal static class DeviceSwitcher
             {
                 device.OnAudioProcessed += callback;
             }
+            else if (subscriber is AudioCaptureCallback timestampedCallback)
+            {
+                device.OnAudioCaptured += timestampedCallback;
+            }
         }
     }
 }

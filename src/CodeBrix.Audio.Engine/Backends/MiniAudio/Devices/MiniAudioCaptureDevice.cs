@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics;
 using CodeBrix.Audio.Engine.Abstracts;
 using CodeBrix.Audio.Engine.Abstracts.Devices;
 using CodeBrix.Audio.Engine.Enums;
@@ -45,6 +46,8 @@ internal sealed class MiniAudioCaptureDevice : AudioCaptureDevice
     /// </summary>
     private void ProcessAudioCallback(nint pOutput, nint pInput, uint frameCount, MiniAudioDevice device)
     {
+        // Taken first, before any conversion, so the arrival time is as close to the native callback as it gets.
+        var arrival = Stopwatch.GetTimestamp();
         if (pInput == nint.Zero) return;
 
         var length = (int)frameCount * device.Format.Channels;
@@ -54,7 +57,7 @@ internal sealed class MiniAudioCaptureDevice : AudioCaptureDevice
         if (device.Format.Format == SampleFormat.F32)
         {
             var inputSpan = Extensions.GetSpan<float>(pInput, length);
-            InvokeOnAudioProcessed(inputSpan);
+            InvokeOnAudioProcessed(inputSpan, arrival);
             return;
         }
 
@@ -68,7 +71,7 @@ internal sealed class MiniAudioCaptureDevice : AudioCaptureDevice
             DeviceBufferHelper.ConvertFromDeviceFormat(pInput, floatSpan, length, device.Format.Format);
 
             // 2. Invoke the event with the correctly converted sample data.
-            InvokeOnAudioProcessed(floatSpan);
+            InvokeOnAudioProcessed(floatSpan, arrival);
         }
         finally
         {

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading;
@@ -67,6 +68,82 @@ public class MiniAudioEngineTests
         detected.SampleRate.Should().BeGreaterThan(0);
         decoder.Channels.Should().BeGreaterThan(0);
         decoder.SampleRate.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void ActiveBackend_is_the_backend_that_was_asked_for()
+    {
+        //Arrange
+        var initialised = 0;
+
+        foreach (var backend in MiniAudioEngine.AvailableBackends)
+        {
+            MiniAudioEngine engine;
+            try
+            {
+                //Act
+                engine = new MiniAudioEngine([backend]);
+            }
+            catch (InvalidOperationException)
+            {
+                continue; // not running on this machine (no JACK server, say)
+            }
+
+            //Assert
+            using (engine) engine.ActiveBackend.Should().Be(backend);
+            initialised++;
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{initialised} backend(s) initialised");
+    }
+
+    [Fact]
+    public void UpdateAudioDevicesInfo_reports_os_device_ids_for_the_active_backend()
+    {
+        //Arrange
+        using var engine = new MiniAudioEngine();
+        var expectedBackend = MiniAudioDeviceId.BackendName(engine.ActiveBackend);
+
+        //Act
+        engine.UpdateAudioDevicesInfo();
+
+        //Assert
+        var output = TestContext.Current.TestOutputHelper;
+        output?.WriteLine($"active backend: {engine.ActiveBackend}");
+        foreach (var device in engine.PlaybackDevices)
+        {
+            output?.WriteLine($"  playback  {device.OsDeviceIdBackend}:{device.OsDeviceId}  \"{device.Name}\"{(device.IsDefault ? " (default)" : "")}");
+            device.OsDeviceIdBackend.Should().Be(expectedBackend);
+        }
+        foreach (var device in engine.CaptureDevices)
+        {
+            output?.WriteLine($"  capture   {device.OsDeviceIdBackend}:{device.OsDeviceId}  \"{device.Name}\"{(device.IsDefault ? " (default)" : "")}");
+            device.OsDeviceIdBackend.Should().Be(expectedBackend);
+        }
+    }
+
+    [Fact]
+    public void DeviceInfo_Id_stays_valid_and_stable_across_re_enumeration()
+    {
+        //Arrange
+        using var engine = new MiniAudioEngine();
+        engine.UpdateAudioDevicesInfo();
+        var before = engine.PlaybackDevices.Concat(engine.CaptureDevices).ToArray();
+
+        //Act
+        engine.UpdateAudioDevicesInfo();
+        engine.UpdateAudioDevicesInfo();
+        var after = engine.PlaybackDevices.Concat(engine.CaptureDevices).ToArray();
+
+        //Assert - an Id from an earlier enumeration still reads as the same device...
+        foreach (var device in before.Where(d => d.OsDeviceId != null))
+        {
+            MiniAudioDeviceId.Decode(device.Id, engine.ActiveBackend).Should().Be(device.OsDeviceId);
+
+            // ...and the same device enumerated again carries the same Id.
+            var again = after.Where(d => d.OsDeviceId == device.OsDeviceId).Select(d => d.Id).ToArray();
+            if (again.Length > 0) again.Should().Contain(device.Id);
+        }
     }
 
     [Fact]

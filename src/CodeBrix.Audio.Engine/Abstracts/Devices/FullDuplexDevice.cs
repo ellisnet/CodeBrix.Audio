@@ -33,7 +33,17 @@ public sealed class FullDuplexDevice : AudioDevice, IDisposable
     {
         add => CaptureDevice.OnAudioProcessed += value;
         remove => CaptureDevice.OnAudioProcessed -= value;
-    }    
+    }
+
+    /// <summary>
+    /// Occurs when audio data is processed by the capture device, with when it was sampled - see
+    /// <see cref="AudioCaptureDevice.OnAudioCaptured"/>.
+    /// </summary>
+    public event AudioCaptureCallback? OnAudioCaptured
+    {
+        add => CaptureDevice.OnAudioCaptured += value;
+        remove => CaptureDevice.OnAudioCaptured -= value;
+    }
 
     /// <summary>
     /// Initializes a new instance of the <see cref="FullDuplexDevice"/> class.

@@ -228,6 +228,101 @@ effects, and editing/mixing all live here, plus MIDI, metadata, and visualizatio
     from miniaudio for the native backend. See THIRD-PARTY-NOTICES.txt.
 
 
+CAPTURE DEVICES: OPERATING-SYSTEM DEVICE IDS AND CAPTURE TIMESTAMPS
+===================================================================
+Recording goes through an AudioCaptureDevice from the Engine
+(engine.InitializeCaptureDevice). Two things there exist for keeping captured
+audio in step with something else - typically video frames stamped with
+Stopwatch.GetTimestamp().
+
+FINDING A DEVICE BY ITS OPERATING-SYSTEM ID. Every DeviceInfo in
+engine.CaptureDevices / engine.PlaybackDevices carries:
+
+  OsDeviceId          string?  the id the OS audio API itself uses for the
+                               device, or null when the engine has none
+  OsDeviceIdBackend   string?  which API that id belongs to (lower case)
+
+  OsDeviceIdBackend   OsDeviceId looks like
+  -----------------   ---------------------
+  wasapi    (Windows) the endpoint id: {0.0.1.00000000}.{guid}
+  pulseaudio (Linux)  the source/sink name, e.g.
+                      alsa_input.usb-046d_HD_Pro_Webcam_C922_XXXX-02.analog-stereo
+                      (PipeWire desktops run this backend through PipeWire's
+                      PulseAudio server)
+  alsa      (Linux)   the ALSA PCM name: hw:2,0 for a sound card's device, or a
+                      plugin name such as default / pipewire / sysdefault
+  coreaudio (macOS)   the device UID (kAudioDevicePropertyDeviceUID)
+  others              directsound: {guid}; winmm, jack, aaudio, opensl, null:
+                      the integer id in decimal; oss, sndio, audio4: the name
+
+The backend is the one the engine is running on (MiniAudioEngine.ActiveBackend;
+choose it with new MiniAudioEngine([MiniAudioBackend.Alsa]) and so on). On a
+Linux desktop the default is pulseaudio, so the ids are PulseAudio/PipeWire
+source names, not ALSA card numbers; compare ids only when OsDeviceIdBackend
+matches the API your id came from.
+
+    engine.UpdateAudioDevicesInfo();
+    var mic = engine.CaptureDevices.FirstOrDefault(d =>
+        d.OsDeviceIdBackend == "pulseaudio" && d.OsDeviceId == pairedSourceName);
+    using var device = engine.InitializeCaptureDevice(mic, format);
+
+DeviceInfo.Id is an opaque handle for opening the device. It stays valid for
+the life of the engine even across later UpdateAudioDevicesInfo() calls, and the
+same device enumerated again carries the same Id - but it is not an OS id; use
+OsDeviceId for that.
+
+CAPTURE TIMESTAMPS. Every buffer a capture device delivers is stamped with an
+AudioCaptureTimestamp (CodeBrix.Audio.Engine.Structs) before any event fires:
+
+    device.OnAudioCaptured += (samples, capability, ts) =>
+    {
+        // ts.Timestamp: Stopwatch ticks at which samples' FIRST frame was sampled
+    };
+
+  - OnAudioProcessed is unchanged and still fires for every buffer; the new
+    OnAudioCaptured event fires right after it, on the same capture thread,
+    with the timestamp as a third argument. Inside an OnAudioProcessed handler
+    the same value is available as device.LastCaptureTimestamp (read it there,
+    not from another thread). FullDuplexDevice forwards OnAudioCaptured too.
+  - UNITS: every time value is in Stopwatch ticks (Stopwatch.GetTimestamp(),
+    Stopwatch.Frequency per second). Stopwatch.GetElapsedTime(a, b) gives a
+    TimeSpan.
+  - Timestamp comes from the RUNNING FRAME COUNT anchored to the clock - not
+    from when the callback happened to run - so consecutive buffers are exactly
+    FrameCount / SampleRate apart, free of callback jitter. FrameIndex is the
+    index of the buffer's first frame (one frame = one sample per channel),
+    counted from 0 when the device starts; EndTimestamp is when the next
+    buffer's first frame is due. ArrivalTimestamp is the raw arrival time.
+  - CaptureLatency (on the device) is subtracted when the backend knows it.
+    The miniaudio backend reports zero: miniaudio exposes no capture latency.
+    The anchor is taken from the least-delayed arrivals, so what remains
+    uncorrected is the driver/hardware delay before a buffer is handed over.
+  - IsSettled is false for roughly the first two seconds after a start, while
+    the anchor may still move earlier; it moves at most a tenth of a buffer at a
+    time, so Timestamp still increases strictly from buffer to buffer.
+  - IsDiscontinuity is true on the first buffer after the device starts, and on
+    the first buffer after audio was LOST (the device delivered fewer frames
+    than the time that passed): there Timestamp jumps forward by the measured
+    gap while FrameIndex keeps counting delivered frames. A stall that catches
+    up without losing audio is not a discontinuity.
+  - DRIFT. The device's sample clock drifts against the Stopwatch (tens of parts
+    per million is typical - seconds per day). Timestamps are NOT corrected for
+    it. DriftPpm (positive = the device runs fast) and DriftCorrectionTicks (add
+    it to Timestamp for a drift-corrected time) are measured once about a minute
+    of settled capture has been seen, over roughly the last ten minutes; both
+    are null until then. Correcting the drift - resampling, or dropping and
+    repeating - is the job of whatever combines this audio with another clock.
+
+WRITING A CAPTURE BACKEND. The stamping lives in AudioCaptureDevice itself, so
+a backend gets it by handing its buffers to InvokeOnAudioProcessed(samples), or
+to InvokeOnAudioProcessed(samples, arrivalTimestamp) with a Stopwatch timestamp
+taken on entry to its callback. It may set CaptureLatency (protected setter)
+when its platform reports one, and call ResetCaptureClock() when its stream
+restarts underneath the device. Stopping the device (IsRunning becoming false)
+resets the timeline automatically. DeviceInfo's OsDeviceId and
+OsDeviceIdBackend are init properties the backend fills when it enumerates.
+
+
 TWO SOUNDFONT PATHS - WHICH ONE YOU WANT
 ========================================
 READ THIS BEFORE WRITING ANY SOUNDFONT OR MIDI-SYNTHESIS CODE. This package
@@ -4806,7 +4901,7 @@ WHAT THIS PACKAGE DOES NOT DO
     primitives and playback facades.
 
   - No capture or recording surface in CodeBrix.Audio. Recording lives in the
-    Engine (Recorder over an AudioCaptureDevice) - see the ENGINE section.
+    Engine (Recorder over an AudioCaptureDevice) - see the ENGINE and CAPTURE DEVICES sections.
 
   - No visualisation widgets. There is an FFT and there are filters; drawing a
     spectrum or a waveform is your UI framework's job.
@@ -5088,6 +5183,13 @@ opening a device:
         that an Ogg Opus stream reports 48 kHz and a pre-skip-corrected
         duration even though this package cannot decode it.
     AudioFormatTests.cs, MiniAudioEngineTests.cs
+    CaptureClockTests.cs, AudioCaptureDeviceTests.cs
+        capture timestamps against a simulated device - jitter, drift, lost
+        audio, stalls - and through a capture-device subclass.
+    MiniAudioDeviceIdTests.cs, MiniAudioCaptureDeviceTests.cs
+        how each backend's OS device id reads, and (opt-in, behind
+        CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS) a real recording from every
+        capture device with its id and timestamp figures.
 
 A test that opens a real audio device and MAKES SOUND is opt-in behind an
 environment variable - CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS for the main suite and
@@ -5253,6 +5355,11 @@ QUICK REFERENCE CARD
                                           packets.SetTrailingTrimFrames(int)
   tell the player packets went missing    AudioPacket.Loss(TimeSpan)
                                           AudioPacket.Loss(int frames)
+  find a capture device by its OS id      engine.CaptureDevices -> DeviceInfo
+                                            .OsDeviceId / .OsDeviceIdBackend
+  know when captured audio was sampled    captureDevice.OnAudioCaptured
+                                            (AudioCaptureTimestamp, Stopwatch
+                                            ticks) / .LastCaptureTimestamp
 
   SIGNATURES YOU WILL REACH FOR
     new AudioFileReader(string fileName)            // 32-bit float, any of the

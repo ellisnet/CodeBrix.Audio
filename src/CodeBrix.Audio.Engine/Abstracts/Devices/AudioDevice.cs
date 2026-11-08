@@ -36,7 +36,24 @@ public abstract class AudioDevice : IDisposable
     /// <summary>
     /// Gets a value indicating whether the device is currently running.
     /// </summary>
-    public bool IsRunning { get; protected set; }
+    public bool IsRunning
+    {
+        get => _isRunning;
+        protected set
+        {
+            var wasRunning = _isRunning;
+            _isRunning = value;
+            if (wasRunning && !value) OnStoppedRunning();
+        }
+    }
+
+    private bool _isRunning;
+
+    /// <summary>
+    /// Called when <see cref="IsRunning"/> changes from true to false - after the backend has stopped the
+    /// device, which is the one transition every backend makes in the same order.
+    /// </summary>
+    private protected virtual void OnStoppedRunning() { }
 
     /// <summary>
     /// Gets a value indicating whether this device has been disposed.

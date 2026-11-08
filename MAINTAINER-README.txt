@@ -596,6 +596,17 @@ rather than quietly not running them.
                                                (CodeBrix.Audio.Tests and
                                                CodeBrix.Audio.ModestSynth.Tests)
   CODEBRIX_AUDIO_ENGINE_RUN_PLAYBACK_TESTS     the same, for the Engine tests
+  CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS      records briefly from every real
+                                               capture device on every backend
+                                               this platform offers and prints
+                                               its OS id and timestamp figures
+                                               (Engine tests). Optional:
+                                               CODEBRIX_AUDIO_ENGINE_CAPTURE_SECONDS
+                                               (default 3; 90 or more shows a
+                                               drift figure) and
+                                               CODEBRIX_AUDIO_ENGINE_CAPTURE_DEVICE
+                                               (only devices whose name or OS
+                                               id contains it)
   CODEBRIX_AUDIO_RUN_DEFAULT_INSTRUMENT_TESTS  the instrument registry's DEFAULT
                                                and its registration order.
                                                RUN THESE BY THEMSELVES - see below
@@ -2546,8 +2557,8 @@ of completing that project quickly, but that was a scheduling decision, not a
 policy - there is nothing special about this code that should discourage
 modifying it going forward.
 
-DELIBERATE DIVERGENCES FROM UPSTREAM SOUNDFLOW - nine changes made during the
-vendoring and one since, recorded here for provenance:
+DELIBERATE DIVERGENCES FROM UPSTREAM SOUNDFLOW - the changes made during the
+vendoring and those made since, recorded here for provenance:
 
   1. Namespace rename SoundFlow.* -> CodeBrix.Audio.Engine.*, with the
      `//was previously:` provenance comment on each namespace line.
@@ -2662,6 +2673,55 @@ vendoring and one since, recorded here for provenance:
      tests/CodeBrix.Audio.Engine.Tests/MiniAudioEngineTests.cs pins it: an engine
      created on one thread and disposed on an STA thread must leave that thread's
      apartment initialized.
+
+ 11. MiniAudioBackend is TRANSLATED at the native boundary (Native.BackendToNative
+     / BackendFromNative). Its values came from upstream one higher than
+     miniaudio's ma_backend (Wasapi = 1 ... Custom = 14, Null = 0, against
+     ma_backend_wasapi = 0 ... ma_backend_null = 14), and upstream passed them
+     straight through: a backend priority list asked for the backend BEFORE the
+     one named (PulseAudio opened ALSA, Alsa tried JACK, Wasapi opened
+     DirectSound) and ActiveBackend reported the one AFTER the real one (a
+     PulseAudio context read as Oss, a WASAPI one as Null). The public values
+     are binary contract, so they stay and the translation does the work.
+     tests/CodeBrix.Audio.Engine.Tests/NativeTests.cs pins the mapping and
+     MiniAudioEngineTests.ActiveBackend_is_the_backend_that_was_asked_for the
+     round trip through a real context.
+
+ 12. DeviceInfo carries OsDeviceId / OsDeviceIdBackend, and DeviceInfo.Id points
+     at an ENGINE-OWNED copy of the ma_device_id. sf_get_devices returns
+     pointers into the context's own enumeration array, which the next
+     ma_context_get_devices reallocates and reorders - upstream's Id could
+     dangle, or name a different device, after any UpdateAudioDevicesInfo
+     (a webcam plugged in, say). MiniAudioEngine.ConvertFromNative now decodes
+     the id (MiniAudioDeviceId, a managed read of the union keyed by
+     ActiveBackend) and copies its 256 bytes into MiniAudioDeviceIdStore, which
+     deduplicates by id and frees everything in CleanupBackend. No native change
+     was needed: sf_context_get_backend was already exported and the union's
+     layout is fixed by the vendored header. MiniAudioDeviceIdTests,
+     MiniAudioDeviceIdStoreTests and the enumeration tests in
+     MiniAudioEngineTests pin it.
+     RE-CHECK ON EVERY MINIAUDIO RE-VENDOR: the ma_device_id union (member
+     types and sizes; MiniAudioDeviceId.SizeInBytes must equal
+     sizeof(ma_device_id), 256 today), the ma_backend order and count
+     (Native.cs, MA_BACKEND_COUNT), and how each backend fills its id (ALSA's
+     simplified ":card,device" form is reported as "hw:card,device").
+
+ 13. Capture timestamps. AudioCaptureDevice stamps every buffer with an
+     AudioCaptureTimestamp (Utils/CaptureClock.cs: frame-count timeline,
+     anchored to the least-delayed arrivals during a two-second settle window,
+     latency subtracted, lost-audio discontinuities, drift fit over five-second
+     block minima) before raising OnAudioProcessed and then the new
+     OnAudioCaptured event. It lives in the abstract base on purpose, so the
+     Android backend in its own repository gets it by calling
+     InvokeOnAudioProcessed as it already does. AudioDevice.IsRunning became a
+     property with a backing field whose setter calls the private protected
+     OnStoppedRunning hook on a true -> false change (same get/set methods, so
+     binary compatible); the capture device resets its clock there.
+     DeviceSwitcher carries OnAudioCaptured subscribers across a switch, and
+     FullDuplexDevice forwards the event. CaptureClockTests (a simulated
+     device: jitter, drift, loss, stalls) and AudioCaptureDeviceTests pin it;
+     MiniAudioCaptureDeviceTests is the real-device check behind
+     CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS.
 
 
 WHAT MAY BE READ WHEN PORTING, AND WHAT MAY BE TAKEN

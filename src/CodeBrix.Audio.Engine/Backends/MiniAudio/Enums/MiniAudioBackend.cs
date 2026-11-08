@@ -4,7 +4,9 @@ namespace CodeBrix.Audio.Engine.Backends.MiniAudio.Enums;  //was previously: Sou
 /// Represents the available low-level audio backends that MiniAudio can use.
 /// </summary>
 /// <remarks>
-/// The integer values of these enum members directly correspond to the native `ma_backend` enum in MiniAudio.
+/// The integer values of these members are NOT miniaudio's own <c>ma_backend</c> values (which run from
+/// <c>ma_backend_wasapi</c> = 0 to <c>ma_backend_null</c> = 14); the engine translates between the two, so
+/// always use the named members rather than casting integers.
 /// </remarks>
 public enum MiniAudioBackend
 {

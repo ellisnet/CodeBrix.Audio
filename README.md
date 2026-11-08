@@ -52,6 +52,8 @@ XML documentation (IntelliSense) ships alongside both assemblies.
 
 The same `CodeBrix.Audio.MitLicenseForever` reference automatically supplies **CodeBrix.Audio.Engine** through Core, a full cross-platform audio engine: audio playback and recording, effects, editing/mixing, MIDI, synthesis, and visualization. Its types live under the `CodeBrix.Audio.Engine.*` namespaces (separate from `CodeBrix.Audio.*`).
 
+For recording alongside video or another clock, capture devices report what an A/V pipeline needs. Every enumerated device carries the operating system's own id for it (`DeviceInfo.OsDeviceId` — the WASAPI endpoint id on Windows, the PulseAudio/PipeWire source name or ALSA PCM name on Linux, the CoreAudio device UID on macOS — with `OsDeviceIdBackend` naming the API), so a device learned elsewhere, such as a webcam's built-in microphone, can be found by id. And every captured buffer is stamped (`OnAudioCaptured`, an `AudioCaptureTimestamp`) with when its first frame was sampled, in `Stopwatch` ticks, derived from the running frame count rather than from callback timing, flagged where audio was lost, and accompanied by a measured drift figure for the device's sample clock against the `Stopwatch`.
+
 The Engine has a **native dependency**: a bundled native backend, with an Ogg Vorbis decoder compiled in, shipped for seven runtime identifiers — Windows, macOS and Linux on x64 and ARM64, plus Linux on RISC-V 64. The correct native binary is selected automatically at runtime, and its licence notice travels beside it into your application's output folder. The backend is built from sources vendored in this repository and can be rebuilt from them; see `tools/build_native_libraries/README.txt`.
 
 ## CodeBrix.Audio.ModestSynth (add-on synthesis package)

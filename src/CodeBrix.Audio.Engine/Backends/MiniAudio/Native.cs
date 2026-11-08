@@ -261,7 +261,26 @@ internal static unsafe partial class Native
     public static partial void ContextUninit(nint context);
 
     [LibraryImport(LibraryName, EntryPoint = "sf_context_get_backend")]
-    public static partial MiniAudioBackend ContextGetBackend(nint context);
+    private static partial int ContextGetBackendNative(nint context);
+
+    /// <summary>The backend a context was initialised with, translated from miniaudio's ma_backend.</summary>
+    public static MiniAudioBackend ContextGetBackend(nint context) => BackendFromNative(ContextGetBackendNative(context));
+
+    // MiniAudioBackend's values are NOT miniaudio's: ma_backend counts from ma_backend_wasapi = 0 up to
+    // ma_backend_null = 14, while the public enum (inherited from SoundFlow, and binary contract now) has
+    // Wasapi = 1 ... Custom = 14 and Null = 0 - every member one higher, and Null wrapped round to 0. Passing
+    // the enum straight through asked miniaudio for the backend BEFORE the one named (PulseAudio became ALSA,
+    // Wasapi became DirectSound) and reported the active one as the backend after it. Every crossing of the
+    // boundary goes through these two instead.
+    private const int NativeBackendCount = 15; // MA_BACKEND_COUNT
+
+    /// <summary>The ma_backend value for <paramref name="backend"/>.</summary>
+    public static int BackendToNative(MiniAudioBackend backend) =>
+        ((int)backend + NativeBackendCount - 1) % NativeBackendCount;
+
+    /// <summary>The <see cref="MiniAudioBackend"/> for an ma_backend value.</summary>
+    public static MiniAudioBackend BackendFromNative(int nativeBackend) =>
+        (MiniAudioBackend)((nativeBackend + 1) % NativeBackendCount);
 
     #endregion
 

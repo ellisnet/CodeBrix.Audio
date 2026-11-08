@@ -19,6 +19,7 @@ public class MiniAudioEngine : AudioEngine
     private nint _context;
     private readonly List<AudioDevice> _activeDevices = [];
     private readonly MiniAudioBackend[]? _backendPriority;
+    private readonly MiniAudioDeviceIdStore _deviceIds = new();
 
     internal static readonly Native.AudioCallback DataCallback = OnAudioData;
 
@@ -34,8 +35,10 @@ public class MiniAudioEngine : AudioEngine
     /// Gets the low-level audio backend that was successfully initialized and is currently active.
     /// </summary>
     /// <remarks>
-    /// This property will be null if the user didn't pass the preferred backends array while creating the engine.
-    /// In this case, MiniAudio will automatically select a backend and won't return it back.
+    /// Queried from the native context after initialization, so it names the backend in use whether it was
+    /// chosen from the priority list passed to the constructor or by miniaudio's own default probing (on a
+    /// Linux desktop that is normally <see cref="MiniAudioBackend.PulseAudio"/>, including PipeWire through its
+    /// PulseAudio server). It is also what <see cref="DeviceInfo.OsDeviceIdBackend"/> reports.
     /// </remarks>
     public MiniAudioBackend ActiveBackend { get; private set; }
 
@@ -152,7 +155,7 @@ public class MiniAudioEngine : AudioEngine
         if (_backendPriority is { Length: > 0 })
         {
             // Convert the C# enum array to a native integer array.
-            var nativeBackends = _backendPriority.Select(b => (int)b).ToArray();
+            var nativeBackends = _backendPriority.Select(Native.BackendToNative).ToArray();
             backendCount = (uint)nativeBackends.Length;
 
             // Allocate unmanaged memory and copy the array to it.
@@ -196,6 +199,9 @@ public class MiniAudioEngine : AudioEngine
         // other thread that would strip that thread's own COM apartment.
         MiniAudioContextThread.Invoke(() => Native.ContextUninit(_context));
         Native.Free(_context);
+
+        // After the context and every device are gone: nothing can still be opening a device with these.
+        _deviceIds.Dispose();
     }
 
     /// <inheritdoc />
@@ -410,8 +416,13 @@ public class MiniAudioEngine : AudioEngine
         }
     }
 
-    private static DeviceInfo ConvertFromNative(DeviceInfoNative native)
+    private DeviceInfo ConvertFromNative(DeviceInfoNative native)
     {
+        // native.Id points into the context's own enumeration list, which the next enumeration reallocates
+        // and reorders - so the id is read and copied NOW, while it is guaranteed to be the right device.
+        var osDeviceId = MiniAudioDeviceId.Decode(native.Id, ActiveBackend);
+        var id = _deviceIds.Intern(native.Id, osDeviceId);
+
         // Decode Name
         var name = string.Empty;
         if (native.NameBytes.Length > 0)
@@ -430,10 +441,12 @@ public class MiniAudioEngine : AudioEngine
 
         return new DeviceInfo
         {
-            Id = native.Id,
+            Id = id,
             Name = name,
             IsDefault = native.IsDefault,
-            SupportedDataFormats = formats
+            SupportedDataFormats = formats,
+            OsDeviceId = osDeviceId,
+            OsDeviceIdBackend = MiniAudioDeviceId.BackendName(ActiveBackend)
         };
     }
 }

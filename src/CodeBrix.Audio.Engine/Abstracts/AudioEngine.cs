@@ -17,6 +17,14 @@ namespace CodeBrix.Audio.Engine.Abstracts;  //was previously: SoundFlow.Abstract
 public delegate void AudioProcessCallback(Span<float> samples, Capability capability);
 
 /// <summary>
+/// Raised for every buffer a capture device delivers, with when that buffer was sampled.
+/// </summary>
+/// <param name="samples">The captured interleaved samples. Valid only for the duration of the call.</param>
+/// <param name="capability">The device's capability (Record or Loopback).</param>
+/// <param name="timestamp">When the buffer's first frame was sampled, on the Stopwatch timebase.</param>
+public delegate void AudioCaptureCallback(Span<float> samples, Capability capability, AudioCaptureTimestamp timestamp);
+
+/// <summary>
 /// The base class for audio engines. An engine acts as a context manager for audio devices
 /// and provides facilities for decoding and encoding audio via a pluggable codec system.
 /// </summary>
