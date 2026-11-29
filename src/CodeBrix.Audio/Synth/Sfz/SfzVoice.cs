@@ -268,7 +268,10 @@ internal sealed class SfzVoice
 
     public bool Process()
     {
-        if (staticGain < SoundFontMath.NonAudible)
+        // The static gain is only part of what reaches the output, so a soft velocity is held to the
+        // mix floor rather than the envelope's NonAudible - which ended very soft notes before they
+        // sounded. A killed voice's zero gain still ends it here.
+        if (staticGain < SoundFontMath.MixGainFloor)
         {
             return false;
         }
@@ -400,7 +403,7 @@ internal sealed class SfzVoice
     {
         get
         {
-            if (staticGain < SoundFontMath.NonAudible)
+            if (staticGain < SoundFontMath.MixGainFloor)
             {
                 return 0f;
             }

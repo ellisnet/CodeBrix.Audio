@@ -572,7 +572,9 @@ public sealed class SoundFontSynthesizer : IMidiSynthesizer, IMpeSynthesizer //w
 
     private void WriteBlock(float previousGain, float currentGain, float[] source, float[] destination)
     {
-        if (Math.Max(previousGain, currentGain) < SoundFontMath.NonAudible)
+        // The mix floor, not the envelope's NonAudible: a mix gain is an absolute level that later
+        // gain can raise again. See SoundFontMath.MixGainFloor.
+        if (Math.Max(previousGain, currentGain) < SoundFontMath.MixGainFloor)
         {
             return;
         }

@@ -156,7 +156,10 @@ internal sealed class Voice
 
     public bool Process()
     {
-        if (noteGain < SoundFontMath.NonAudible)
+        // The note's own gain is only part of what reaches the output, so a soft velocity is held to
+        // the mix floor rather than the envelope's NonAudible - which ended very soft notes before
+        // they sounded. A killed voice's zero gain still ends it here.
+        if (noteGain < SoundFontMath.MixGainFloor)
         {
             return false;
         }
@@ -294,7 +297,7 @@ internal sealed class Voice
     {
         get
         {
-            if (noteGain < SoundFontMath.NonAudible)
+            if (noteGain < SoundFontMath.MixGainFloor)
             {
                 return 0F;
             }
