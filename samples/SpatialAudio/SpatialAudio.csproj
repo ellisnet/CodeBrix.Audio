@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    SpatialAudio - a sample, not a product. It is NOT in CodeBrix.Audio.slnx and it is never
+    packed; it exists so that the variable-rate player (and, as later steps land, the spatial sound
+    and acoustic locations) can be HEARD, live on headphones or as offline WAV renders.
+
+    It references this repository's own src projects rather than the published packages, so it
+    demonstrates the current API before a release rather than the last one. The desktop project
+    brings the native playback backend; the Engine project is referenced directly for the device
+    description type the optional device choice uses, the speaker layouts (SpeakerLayout) and the
+    multichannel live output (in the published packages that assembly ships inside the Core
+    package). The Sofa project loads the measured HRTFs (SOFA files) the user points it at (the
+    sofa options); no HRTF data is ever stored with the sample.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>SpatialAudio</AssemblyName>
+    <RootNamespace>SpatialAudio</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeBrix.Audio.Desktop\CodeBrix.Audio.Desktop.csproj" />
+    <ProjectReference Include="..\..\src\CodeBrix.Audio\CodeBrix.Audio.csproj" />
+    <ProjectReference Include="..\..\src\CodeBrix.Audio.Engine\CodeBrix.Audio.Engine.csproj" />
+    <ProjectReference Include="..\..\src\CodeBrix.Audio.Sofa\CodeBrix.Audio.Sofa.csproj" />
+  </ItemGroup>
+
+</Project>

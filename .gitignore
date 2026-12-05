@@ -420,3 +420,7 @@ FodyWeavers.xsd
 # Per-run render output written by the resvg / W3C SVG comparison tests
 # (the "<name> (Actual).png" scratch images they diff against the references)
 tests/Tests/*(Actual).png
+
+# Locally downloaded material (e.g. the real-file SOFA corpus in Downloaded/sofa-corpus).
+# Never committed: the whole folder stays on the machine that downloaded it.
+/Downloaded/

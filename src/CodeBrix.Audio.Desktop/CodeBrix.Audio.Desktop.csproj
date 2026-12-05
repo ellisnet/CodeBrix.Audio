@@ -6,7 +6,8 @@
     <PackageId>CodeBrix.Audio.MitLicenseForever</PackageId>
     <Version>$(BuildVersion)</Version>
     <IncludeBuildOutput>false</IncludeBuildOutput>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!-- Off during `dotnet pack`, so that pack builds first; see CodeBrix.Audio.csproj. -->
+    <GeneratePackageOnBuild Condition="'$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
     <IsPackable>true</IsPackable>
     <Authors>Jeremy Ellis</Authors>
     <Title>CodeBrix.Audio</Title>

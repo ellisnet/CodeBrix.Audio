@@ -8,6 +8,7 @@ using CodeBrix.Audio.Utils;
 using CodeBrix.Audio.Engine.Abstracts;
 using CodeBrix.Audio.Engine.Abstracts.Devices;
 using CodeBrix.Audio.Engine.Backends.MiniAudio;
+using CodeBrix.Audio.Engine.Enums;
 using CodeBrix.Audio.Engine.Structs;
 using CodeBrix.Audio.Wave;
 using Xunit;
@@ -314,6 +315,136 @@ public class BackendRegistrationTests
         }
     }
 
+    [Fact]
+    public void without_a_device_selector_the_default_device_opens_and_nothing_is_enumerated()
+    {
+        //Arrange
+        SharedAudioOutput.Shutdown();
+        var engine = new TestEngine { Devices = [HeadsetDevice()] };
+        try
+        {
+            SharedAudioOutput.UseEngineFactory(() => engine);
+
+            //Act
+            SharedAudioOutput.EnsureStarted(48000);
+
+            //Assert
+            Assert.Equal(0, engine.Enumerations);
+            Assert.Null(engine.OpenedWith);
+        }
+        finally
+        {
+            SharedAudioOutput.Shutdown();
+            SharedAudioOutput.UseEngineFactory(() => new MiniAudioEngine());
+        }
+    }
+
+    [Fact]
+    public void device_selector_chooses_the_shared_playback_device_across_restarts()
+    {
+        //Arrange
+        SharedAudioOutput.Shutdown();
+        var engines = new List<TestEngine>();
+        IReadOnlyList<DeviceInfo> offered = null;
+        var builtIn = new DeviceInfo { Name = "Built-in", IsDefault = true, Transport = DeviceTransport.Pci, OsDeviceId = "builtin" };
+        try
+        {
+            SharedAudioOutput.UseEngineFactory(() =>
+            {
+                var engine = new TestEngine { Devices = [builtIn, HeadsetDevice()] };
+                engines.Add(engine);
+                return engine;
+            });
+            SharedAudioOutput.UsePlaybackDeviceSelector(devices => { offered = devices; return devices.FindByUsbId(0x04e8, 0x7083); });
+
+            //Act
+            var first = SharedAudioOutput.EnsureStarted(48000);
+            Assert.Throws<InvalidOperationException>(() => SharedAudioOutput.UsePlaybackDeviceSelector(null));
+            SharedAudioOutput.Shutdown();
+            var second = SharedAudioOutput.EnsureStarted(48000);
+
+            //Assert
+            Assert.Equal(2, engines.Count);
+            Assert.All(engines, engine => Assert.Equal(1, engine.Enumerations));
+            Assert.Equal(2, offered.Count);
+            Assert.Equal("headset", engines[0].OpenedWith.Value.OsDeviceId);
+            Assert.Equal("headset", engines[1].OpenedWith.Value.OsDeviceId);
+            Assert.NotSame(first, second);
+        }
+        finally
+        {
+            SharedAudioOutput.Shutdown();
+            SharedAudioOutput.UsePlaybackDeviceSelector(null);
+            SharedAudioOutput.UseEngineFactory(() => new MiniAudioEngine());
+        }
+    }
+
+    [Fact]
+    public void device_selector_returning_null_opens_the_default_device()
+    {
+        //Arrange
+        SharedAudioOutput.Shutdown();
+        var engine = new TestEngine { Devices = [new DeviceInfo { Name = "Built-in", IsDefault = true }] };
+        try
+        {
+            SharedAudioOutput.UseEngineFactory(() => engine);
+            SharedAudioOutput.UsePlaybackDeviceSelector(devices => devices.FindByUsbId(0x04e8, 0x7083));
+
+            //Act
+            SharedAudioOutput.EnsureStarted(48000);
+
+            //Assert
+            Assert.Equal(1, engine.Enumerations);
+            Assert.Null(engine.OpenedWith);
+        }
+        finally
+        {
+            SharedAudioOutput.Shutdown();
+            SharedAudioOutput.UsePlaybackDeviceSelector(null);
+            SharedAudioOutput.UseEngineFactory(() => new MiniAudioEngine());
+        }
+    }
+
+    [Fact]
+    public void device_selector_failure_fails_the_start_with_cleanup_and_rejects_reentry()
+    {
+        //Arrange
+        SharedAudioOutput.Shutdown();
+        var failing = new TestEngine { Devices = [HeadsetDevice()] };
+        try
+        {
+            SharedAudioOutput.UseEngineFactory(() => failing);
+            SharedAudioOutput.UsePlaybackDeviceSelector(_ => throw new IOException("selector"));
+
+            //Act / Assert
+            var error = Assert.Throws<IOException>(() => SharedAudioOutput.EnsureStarted(48000));
+            Assert.Equal("selector", error.Message);
+            Assert.True(failing.IsDisposed);
+            Assert.False(SharedAudioOutput.IsRunning);
+
+            var reentering = new TestEngine { Devices = [HeadsetDevice()] };
+            SharedAudioOutput.UseEngineFactory(() => reentering);
+            SharedAudioOutput.UsePlaybackDeviceSelector(devices => { SharedAudioOutput.Configure(44100); return null; });
+            Assert.Throws<InvalidOperationException>(() => SharedAudioOutput.EnsureStarted(48000));
+            Assert.True(reentering.IsDisposed);
+        }
+        finally
+        {
+            SharedAudioOutput.Shutdown();
+            SharedAudioOutput.UsePlaybackDeviceSelector(null);
+            SharedAudioOutput.UseEngineFactory(() => new MiniAudioEngine());
+        }
+    }
+
+    private static DeviceInfo HeadsetDevice() => new DeviceInfo
+    {
+        Name = "USB Audio",
+        OsDeviceId = "headset",
+        Transport = DeviceTransport.Usb,
+        UsbVendorId = 0x04e8,
+        UsbProductId = 0x7083
+    };
+
     private sealed class Subscription(Action dispose) : IDisposable
     {
         public void Dispose() => dispose();
@@ -326,10 +457,13 @@ public class BackendRegistrationTests
         internal bool FailPlaybackStart;
         internal bool FailCaptureOpen;
         internal Playback Playback;
+        internal DeviceInfo[] Devices;
+        internal int Enumerations;
+        internal DeviceInfo? OpenedWith;
         protected override void CleanupBackend() { foreach (var device in devices) device.Dispose(); }
-        public override void UpdateAudioDevicesInfo() { }
+        public override void UpdateAudioDevicesInfo() { Enumerations++; if (Devices != null) PlaybackDevices = Devices; }
         public override AudioPlaybackDevice InitializePlaybackDevice(DeviceInfo? info, AudioFormat format, DeviceConfig config = null)
-        { Playback = new Playback(this, format, FailPlaybackStart, config); devices.Add(Playback); return Playback; }
+        { OpenedWith = info; Playback = new Playback(this, format, FailPlaybackStart, config); devices.Add(Playback); return Playback; }
         public override AudioCaptureDevice InitializeCaptureDevice(DeviceInfo? info, AudioFormat format, DeviceConfig config = null)
         { if (FailCaptureOpen) throw new InvalidOperationException(); var device = new Capture(this, format); devices.Add(device); return device; }
         public override FullDuplexDevice InitializeFullDuplexDevice(DeviceInfo? output, DeviceInfo? input, AudioFormat format, DeviceConfig config = null) =>

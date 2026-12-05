@@ -26,3 +26,7 @@ tmp/
 *.dspreset
 *.dslibrary
 *.dsbundle
+
+# Measured head-related data (SOFA files) is supplied by whoever runs a sample, from wherever they
+# keep it; none is ever stored here.
+*.sofa

@@ -31,4 +31,16 @@
     </Content>
   </ItemGroup>
 
+  <!--
+    Freeverb's published reference vectors (public domain, carried over from the upstream MeltySynth
+    suite; see THIRD-PARTY-NOTICES.txt), shared with CodeBrix.Audio.Tests. The one reverb's comb and
+    all-pass filters live in this assembly, so their reference tests do too.
+  -->
+  <ItemGroup>
+    <Content Include="..\Assets\synth\Freeverb\*.csv">
+      <Link>Assets\synth\Freeverb\%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

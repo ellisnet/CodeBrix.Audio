@@ -4,10 +4,11 @@ Samples, tools and other content in this repository that is not part of a NuGet
 package
 ================================================================================
 
-This repository ships four NuGet packages - CodeBrix.Audio.MitLicenseForever,
+This repository ships five NuGet packages - CodeBrix.Audio.MitLicenseForever,
 CodeBrix.Audio.Core.MitLicenseForever, and the
-CodeBrix.Audio.ModestSynth.MitLicenseForever and
-CodeBrix.Audio.MidiConnect.MitLicenseForever add-ons. Everything below is
+CodeBrix.Audio.ModestSynth.MitLicenseForever,
+CodeBrix.Audio.MidiConnect.MitLicenseForever and
+CodeBrix.Audio.Sofa.MitLicenseForever add-ons. Everything below is
 samples, developer tooling and test data: none of it is packed, and none of it
 is needed to consume any of the packages.
 
@@ -22,6 +23,7 @@ samples/ - runnable sample applications
 =======================================
   Path:   samples/MidiConnect/
           samples/SunoInstrumentSwap/
+          samples/SpatialAudio/
 
   Each sample has its own README.md, references the src projects rather than
   the published packages, and is NOT part of CodeBrix.Audio.slnx, so the
@@ -34,6 +36,22 @@ samples/ - runnable sample applications
   samples/SunoInstrumentSwap (its own SunoInstrumentSwap.slnx) is a console
   application that renders a stems export as downloaded and again with its
   transcribed parts played through an instrument library.
+
+  samples/SpatialAudio is a console application for LISTENING to the
+  variable-rate sample player, spatial (3D) sound, loudspeaker output,
+  Ambisonics, surround to headphones, measured HRTFs and acoustic locations.
+  Each scene shows one thing; play one live (keys change it while it plays;
+  a speaker scene opens a multichannel device of its own, or folds to
+  headphones with --fold), or render any scene to a WAV file and a text file
+  saying what happens when. Its sounds are generated in code; your own audio,
+  impulse response (--ir), AmbiX file (--ambix) or SOFA files (--sofa,
+  --sofa-folder) are optional and are never copied. It refuses an output
+  folder inside the repository. Use headphones for the spatial scenes.
+
+      dotnet build samples/SpatialAudio -p:GeneratePackageOnBuild=false
+      dotnet run --project samples/SpatialAudio --no-build -- list
+      dotnet run --project samples/SpatialAudio --no-build -- play orbit
+      dotnet run --project samples/SpatialAudio --no-build -- render all --output ~/SpatialAudioRenders
 
 
 tools/build_native_libraries/ - build the native audio backend

@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using CodeBrix.Audio.Engine.Acoustics;
 using CodeBrix.Audio.Engine.Components;
 using CodeBrix.Audio.Engine.Editing.Mapping;
 using CodeBrix.Audio.Engine.Enums;
@@ -95,6 +96,7 @@ namespace CodeBrix.Audio.Engine.Editing.Persistence;  //was previously: SoundFlo
 [JsonSerializable(typeof(StreamEncryptionModifier))]
 
 // Modifier Specific Sub-Types
+[JsonSerializable(typeof(AcousticLocation))]
 [JsonSerializable(typeof(EqualizerBand))]
 [JsonSerializable(typeof(List<EqualizerBand>))]
 [JsonSerializable(typeof(FilterType))]

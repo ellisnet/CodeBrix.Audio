@@ -7,6 +7,7 @@ using System.Text;
 using CodeBrix.Audio.Engine.Abstracts.Devices;
 using CodeBrix.Audio.Engine.Backends.MiniAudio.Devices;
 using CodeBrix.Audio.Engine.Backends.MiniAudio.Enums;
+using CodeBrix.Audio.Engine.Backends.MiniAudio.Identity;
 using CodeBrix.Audio.Engine.Backends.MiniAudio.Structs;
 
 namespace CodeBrix.Audio.Engine.Backends.MiniAudio;  //was previously: SoundFlow.Backends.MiniAudio
@@ -414,6 +415,10 @@ public class MiniAudioEngine : AudioEngine
             if (pPlaybackDevices != nint.Zero) Native.FreeDeviceInfos(pPlaybackDevices, playbackCountUint);
             if (pCaptureDevices != nint.Zero) Native.FreeDeviceInfos(pCaptureDevices, captureCountUint);
         }
+
+        // miniaudio reports a name and an id only; the hardware identity (transport, USB ids, serial number,
+        // hardware path) is read from the platform where the engine knows how. Best effort, never throws.
+        LinuxDeviceIdentity.Fill(PlaybackDevices, CaptureDevices, ActiveBackend);
     }
 
     private DeviceInfo ConvertFromNative(DeviceInfoNative native)

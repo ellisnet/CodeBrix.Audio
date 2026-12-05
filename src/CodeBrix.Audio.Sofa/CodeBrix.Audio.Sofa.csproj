@@ -1,0 +1,74 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    CodeBrix.Audio.Sofa - the SOFA (AES69) add-on for CodeBrix.Audio: reads measured
+    head-related impulse responses from SOFA files (SimpleFreeFieldHRIR) with a managed reader
+    for the subset of HDF5 that SOFA writers use, looks up measurement directions, and renders
+    them as a measured HRTF through Core's head-related rendering seam. It is
+    published as its own package, at the SAME version as CodeBrix.Audio (see
+    Directory.Build.props at the repo root). No measured HRTF data ships in this package; the
+    SOFA files are supplied by the developer.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>CodeBrix.Audio.Sofa</AssemblyName>
+    <RootNamespace>CodeBrix.Audio.Sofa</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Version: 1.<years since 2026>.<day of year>.<minute of day>, computed once for the whole
+       repository in Directory.Build.props at the repo root. This package and
+       CodeBrix.Audio.Core.MitLicenseForever carry the same version by construction, which is
+       what makes the ProjectReference below emit a dependency that resolves exactly. -->
+  <PropertyGroup>
+    <Version>$(BuildVersion)</Version>
+    <AssemblyVersion>$(BuildVersion)</AssemblyVersion>
+    <FileVersion>$(BuildVersion)</FileVersion>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>CodeBrix.Audio.Sofa.MitLicenseForever</PackageId>
+    <Product>CodeBrix.Audio.Sofa</Product>
+    <Title>CodeBrix.Audio.Sofa</Title>
+    <Authors>Jeremy Ellis</Authors>
+    <Description>Adds measured head-related transfer functions to CodeBrix.Audio's 3D sound: load a SOFA (AES69) SimpleFreeFieldHRIR file and set it on a SpatialScene in place of the built-in analytic head model. Resamples to any output rate, interpolates between measured directions, crossfades filter changes so moving sources stay click-free, normalises loudness so switching models does not jump in level, and convolves with direct or partitioned FFT convolution without allocating on the audio thread. A fully managed reader for the HDF5 subset SOFA writers use (no native code) also exposes the responses, delays and measurement positions. Ships as a separate add-on so you only include the SOFA code when you actually need it. No measured data is included; you supply the SOFA files.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ellisnet/CodeBrix.Audio</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ellisnet/CodeBrix.Audio</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageIcon>icon-codebrix-128.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Copyright>Copyright (c) 2026 Jeremy Ellis and contributors</Copyright>
+    <!-- Off during `dotnet pack`, so that pack builds first; see CodeBrix.Audio.csproj. -->
+    <GeneratePackageOnBuild Condition="'$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <IsPackable>true</IsPackable>
+    <PackageTags>audio;sofa;aes69;hrtf;hrir;binaural;spatial-audio;3d-audio;headphones;hdf5;CodeBrix</PackageTags>
+  </PropertyGroup>
+
+  <!--
+    The icon and the third-party notices come from the repo root and cover every package; the
+    README and the agent guide are this package's OWN, living beside this csproj, because the
+    root ones describe CodeBrix.Audio. Files inside the project folder are already part of the
+    SDK's default None glob, so they are packed with Update rather than Include.
+  -->
+  <ItemGroup>
+    <None Include="..\..\icon-codebrix-128.png" Pack="true" PackagePath="" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="AGENT-README.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <!--
+    An ORDINARY ProjectReference, deliberately, exactly like ModestSynth and MidiConnect carry
+    it: pack turns it into a NuGet dependency on CodeBrix.Audio.Core.MitLicenseForever at the
+    version produced in the same build (no PrivateAssets="all"). The measured-HRTF renderer
+    implements Core's HRTF seam (CodeBrix.Audio.Spatial.Hrtf); its partitioned convolution runs on
+    the add-on's own internal FFT (Internal/Rendering/RealFft.cs), not Core's FftProcessor.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\CodeBrix.Audio\CodeBrix.Audio.csproj" />
+  </ItemGroup>
+
+</Project>

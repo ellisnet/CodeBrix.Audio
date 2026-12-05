@@ -114,6 +114,45 @@ public sealed class SurroundPlayer : SoundPlayerBase
     /// </summary>
     public VbapParameters VbapParameters { get; set; } = new();
 
+    private SpeakerLayout? _outputSpeakerLayout;
+    private SpeakerPanner? _panner3D;
+    private bool _factorsAre3D;
+
+    /// <summary>
+    /// OPT-IN 3D speaker panning: the layout of the OUTPUT speakers in three dimensions (for example
+    /// <see cref="SpeakerLayout.Surround714"/>), or null (the default) for the original 2D behaviour,
+    /// which is then unchanged bit for bit.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// When set, and <see cref="Panning"/> is <see cref="PanningMethod.Vbap"/>, and the output has
+    /// exactly the layout's channel count, each virtual speaker of the configuration is panned onto the
+    /// output speakers with the 3D <see cref="SpeakerPanner"/> (vector-base amplitude panning over
+    /// speaker triangles, power-normalised) instead of the 2D pair search. In any other case - another
+    /// panning method, or an output with a different channel count - the 2D path runs as before.
+    /// </para>
+    /// <para>
+    /// Virtual speaker positions are taken in 3D from <see cref="SurroundConfiguration.SpeakerPositions3D"/>
+    /// when that is set (same length as the 2D positions), otherwise from the 2D positions lifted onto the
+    /// horizontal plane: a 2D position (x, y) - x to the right, y forward, as the predefined
+    /// configurations use - becomes (x, 0, -y) in the 3D frame (+X right, +Y up, -Z forward). The
+    /// listener is <see cref="ListenerPosition"/> lifted the same way. The same distance roll-off as the
+    /// 2D VBAP (<see cref="VbapParameters"/>) applies. The configuration's LFE virtual speaker goes to the
+    /// layout's LFE channel(s), split evenly, when the layout has one; otherwise it is panned like the
+    /// rest. Output LFE channels never receive panned sound.
+    /// </para>
+    /// </remarks>
+    public SpeakerLayout? OutputSpeakerLayout
+    {
+        get => _outputSpeakerLayout;
+        set
+        {
+            _outputSpeakerLayout = value;
+            _panner3D = value != null ? new SpeakerPanner(value) : null;
+            _vbapPanningFactorsDirty = true;
+        }
+    }
+
     private SurroundConfiguration _currentConfiguration = null!;
 
     /// <summary>
@@ -254,7 +293,10 @@ public sealed class SurroundPlayer : SoundPlayerBase
         var frameCount = buffer.Length / outputChannels;
         var sourceChannels = Format.Channels;
         
-        var tempFrame = ArrayPool<float>.Shared.Rent(outputChannels);
+        // At least two: a mono or stereo source is panned from (tempFrame[0] + tempFrame[1]) / 2 below,
+        // and with ONE output channel index 1 used to be read uncleared from the pooled array - whatever
+        // an earlier user had left there (fixed 2026-12-04).
+        var tempFrame = ArrayPool<float>.Shared.Rent(Math.Max(outputChannels, 2));
         var sourceFrame = ArrayPool<float>.Shared.Rent(sourceChannels);
 
         try
@@ -269,7 +311,7 @@ public sealed class SurroundPlayer : SoundPlayerBase
                 
                 // Clear the temporary frame buffer for new data
                 var tempFrameSpan = tempFrame.AsSpan(0, outputChannels);
-                tempFrameSpan.Clear();
+                tempFrame.AsSpan(0, Math.Max(outputChannels, 2)).Clear();
 
                 // Map source channels to output channels, performing upmixing or downmixing as needed.
                 MapChannels(sourceFrame.AsSpan(0, sourceChannels), tempFrameSpan, sourceLayout);
@@ -430,7 +472,25 @@ public sealed class SurroundPlayer : SoundPlayerBase
                 break;
             case PanningMethod.Vbap:
             default:
-                RecalculateVbapPanningFactorsIfNecessary(channels);
+                var panner = _panner3D;
+                if (panner != null && panner.ChannelCount == channels)
+                {
+                    if (_vbapPanningFactorsDirty || !_factorsAre3D || _panningFactors.Length == 0 || _panningFactors[0].Length != channels)
+                    {
+                        _panningFactors = CalculateVbap3DPanningFactors(panner, channels);
+                        _vbapPanningFactorsDirty = false;
+                        _factorsAre3D = true;
+                    }
+                }
+                else
+                {
+                    if (_factorsAre3D)
+                    {
+                        _vbapPanningFactorsDirty = true;
+                        _factorsAre3D = false;
+                    }
+                    RecalculateVbapPanningFactorsIfNecessary(channels);
+                }
                 break;
         }
     }
@@ -486,7 +546,10 @@ public sealed class SurroundPlayer : SoundPlayerBase
             var virtualPos = _currentConfiguration.SpeakerPositions[vsIdx];
             var relativeVec = virtualPos - _listenerPosition;
             var distance = relativeVec.Length();
-            var direction = relativeVec / distance;
+            // A virtual speaker AT the listener (5.1's centre with the listener at the origin) has no
+            // direction; it used to divide by zero and make every output NaN. Zero counts as "no
+            // direction": a right angle to every speaker, so it spreads evenly (fixed 2026-12-04).
+            var direction = distance > 1e-6f ? relativeVec / distance : Vector2.Zero;
 
             // Calculate angles between virtual source and all output speakers
             var angles = new float[numOutputChannels];
@@ -494,7 +557,10 @@ public sealed class SurroundPlayer : SoundPlayerBase
 
             for (var ch = 0; ch < numOutputChannels; ch++)
             {
-                var spkDir = Vector2.Normalize(outputSpeakers[ch] - _listenerPosition);
+                var toSpeaker = outputSpeakers[ch] - _listenerPosition;
+                // The same for an output speaker at the listener (the centre of the 5- 6- and 8-channel
+                // layouts, the single speaker of mono).
+                var spkDir = toSpeaker.LengthSquared() > 1e-12f ? Vector2.Normalize(toSpeaker) : Vector2.Zero;
                 var dot = Vector2.Dot(direction, spkDir);
                 angles[ch] = MathF.Acos(Math.Clamp(dot, -1, 1));
                 total += 1f / (angles[ch] + 0.001f); // Avoid division by zero
@@ -547,6 +613,48 @@ public sealed class SurroundPlayer : SoundPlayerBase
             for (var ch = 0; ch < numOutputChannels; ch++)
             {
                 factors[vsIdx][ch] = weights[ch] * attenuation;
+            }
+        }
+
+        return factors;
+    }
+
+    // The opt-in 3D path: every virtual speaker panned onto the output layout by the 3D panner.
+    private float[][] CalculateVbap3DPanningFactors(SpeakerPanner panner, int channels)
+    {
+        var configuration = _currentConfiguration;
+        var numVirtualSpeakers = configuration.SpeakerPositions.Length;
+        var positions3D = configuration.SpeakerPositions3D is { } p3 && p3.Length == numVirtualSpeakers ? p3 : null;
+        var listener = new Vector3(_listenerPosition.X, 0f, -_listenerPosition.Y);
+        var layout = panner.Layout;
+        var factors = new float[numVirtualSpeakers][];
+
+        for (var vsIdx = 0; vsIdx < numVirtualSpeakers; vsIdx++)
+        {
+            factors[vsIdx] = new float[channels];
+            var position = positions3D != null
+                ? positions3D[vsIdx]
+                : new Vector3(configuration.SpeakerPositions[vsIdx].X, 0f, -configuration.SpeakerPositions[vsIdx].Y);
+            var relative = position - listener;
+            var attenuation = 1f / (1 + VbapParameters.RolloffFactor * relative.Length());
+
+            if (vsIdx == configuration.LfeChannelIndex && layout.LfeCount > 0)
+            {
+                var share = attenuation / MathF.Sqrt(layout.LfeCount);
+                for (var ch = 0; ch < channels; ch++)
+                {
+                    if (layout.Speakers[ch].IsLfe)
+                        factors[vsIdx][ch] = share;
+                }
+
+                continue;
+            }
+
+            // A virtual speaker at the listener has no direction; the panner takes it as straight ahead.
+            panner.ComputeGains(relative, factors[vsIdx]);
+            for (var ch = 0; ch < channels; ch++)
+            {
+                factors[vsIdx][ch] *= attenuation;
             }
         }
 
@@ -756,6 +864,14 @@ public class SurroundConfiguration(string name, float[] volumes, float[] delays,
     /// Set to -1 if no LFE channel exists.
     /// </summary>
     public int LfeChannelIndex { get; set; } = -1;
+
+    /// <summary>
+    /// Optional 3D positions of the virtual speakers (+X right, +Y up, -Z forward), used only by
+    /// <see cref="SurroundPlayer"/>'s opt-in 3D panning (<see cref="SurroundPlayer.OutputSpeakerLayout"/>);
+    /// null (the default) lifts the 2D <see cref="SpeakerPositions"/> onto the horizontal plane. Ignored
+    /// unless it has the same length as <see cref="SpeakerPositions"/>.
+    /// </summary>
+    public Vector3[]? SpeakerPositions3D { get; set; }
 
     /// <summary>
     /// Validate that all arrays have the same length to help ensure everything will run smoothly

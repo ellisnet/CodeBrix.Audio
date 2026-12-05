@@ -24,6 +24,17 @@ different library; this package ships the seam and NO instruments, so a consumer
 registers what it wants to hear. The AUDIO-FILE WRITER registry does the same
 for output, so an offline render goes to whatever format the file name asks for.
 
+It also puts sound IN SPACE AND IN PLACES. A variable-rate sample player plays
+one loaded recording many times at once, each play at its own pitch, level and
+start point; a spatial scene places a listener and moving sound sources in 3D
+and renders them for headphones or for a loudspeaker layout (stereo up to
+height layouts such as 7.1.4); Ambisonic sound fields play rotated by the
+listener's head; a surround bed plays on headphones through virtual speakers;
+and ACOUSTIC LOCATIONS put any sound in a place - a cathedral, a tiled bathroom,
+a canyon, under water - chosen from a built-in list or described by you. See
+VARIABLE-RATE SAMPLE PLAYBACK, SPATIAL (3D) SOUND, SPEAKER LAYOUTS AND 3D
+PANNING, AMBISONICS, SURROUND TO HEADPHONES and ACOUSTIC LOCATIONS below.
+
 NOTE: CodeBrix.Audio.MitLicenseForever also supplies CodeBrix.Audio.Engine through
 its Core dependency, alongside the desktop package's native backend. This full
 audio engine is documented below ("CODEBRIX.AUDIO.ENGINE"). Unless a
@@ -82,7 +93,7 @@ are desktop examples; Android applications construct AndroidAudioEngine instead.
 The application controls audio focus, permission prompts and foreground services.
 See https://github.com/ellisnet/CodeBrix.Audio.Android for its integration guide.
 
-ModestSynth, MidiConnect and Opus depend on Core only. Their consuming application must also
+ModestSynth, MidiConnect, Sofa and Opus depend on Core only. Their consuming application must also
 select the desktop or Android platform package for playback. Core alone supports
 managed file processing and offline synthesis; native codecs require a platform
 package even when no audio device is opened.
@@ -127,6 +138,16 @@ ADD-ON PACKAGES IN THE FAMILY
       CodeBrix.Audio. Its guide is at
       https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.MidiConnect/AGENT-README.txt
 
+  CodeBrix.Audio.Sofa.MitLicenseForever
+      Adds MEASURED HEAD-RELATED TRANSFER FUNCTIONS to the spatial scene: load
+      a SOFA (AES69) file of the SimpleFreeFieldHRIR convention and set it as
+      the scene's head model in place of the built-in analytic head - see
+      MEASURED HRTFS below. Fully managed, no native code. It ships NO
+      measured data: you supply the files and check each one's licence.
+      Built and published from THIS repository at the same version as
+      CodeBrix.Audio. Its guide is at
+      https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.Sofa/AGENT-README.txt
+
   Any other codec package built on the seams described in ADDING A CODEC FROM
   ANOTHER PACKAGE below plugs in the same way.
 
@@ -166,6 +187,27 @@ KEY NAMESPACES / USINGS
                                    //   see "PLAYING DECENT SAMPLER INSTRUMENTS"
   using CodeBrix.Audio.Synth.Mpe;  // MpeMode and the zone model an MPE
                                    //   performance in a MIDI file is read with
+  using CodeBrix.Audio.Wave.SampleProviders;  // the variable-rate sample player
+                                   //   (SampleBuffer, SamplePlaybackPool, ...),
+                                   //   the location effect and
+                                   //   ImpulseResponseFile - see "VARIABLE-RATE
+                                   //   SAMPLE PLAYBACK" and "ACOUSTIC LOCATIONS"
+  using CodeBrix.Audio.Spatial;    // spatial (3D) sound: SpatialScene, its
+                                   //   listener and emitters - see "SPATIAL
+                                   //   (3D) SOUND"
+  using CodeBrix.Audio.Spatial.Motion;   // built-in motions (orbit, line, path)
+  using CodeBrix.Audio.Spatial.Models;   // distance, air absorption, directivity
+  using CodeBrix.Audio.Spatial.Hrtf;     // the head-related seam and the
+                                   //   built-in analytic head model
+  using CodeBrix.Audio.Spatial.Ambisonics;   // AmbiX sound fields: encode,
+                                   //   rotate, decode, play - see "AMBISONICS"
+  using CodeBrix.Audio.Engine.Components;    // SpeakerLayout, SpeakerDirection,
+                                   //   SpeakerPanner (an ENGINE namespace, in this
+                                   //   same package) - see "SPEAKER LAYOUTS AND
+                                   //   3D PANNING"
+  using CodeBrix.Audio.Engine.Acoustics; // acoustic locations, rooms and
+                                   //   materials - an ENGINE namespace, in this
+                                   //   same package; see "ACOUSTIC LOCATIONS"
 
 The Decent Sampler engine keeps five more namespaces, one per job, and a file
 that reaches for one of their types has to import it - the type names all begin
@@ -226,6 +268,91 @@ effects, and editing/mixing all live here, plus MIDI, metadata, and visualizatio
         macOS, or Linux — playback is self-contained.
   - Attribution: derived from SoundFlow (MIT) with the namespaces renamed, and
     from miniaudio for the native backend. See THIRD-PARTY-NOTICES.txt.
+
+
+CHOOSING A DEVICE: HARDWARE IDENTITY AND THE SHARED OUTPUT'S DEVICE
+====================================================================
+Every player in CodeBrix.Audio plays through SharedAudioOutput, which opens the
+system's DEFAULT playback device unless told otherwise. An application whose
+sound belongs on a particular piece of hardware - a VR headset's own
+headphones, a USB speaker, a game controller's audio - picks it like this:
+
+    using CodeBrix.Audio.Engine.Structs;   // DeviceInfo, FindByUsbId
+    using CodeBrix.Audio.Wave;             // SharedAudioOutput
+
+    // Once, at start-up, before anything plays:
+    SharedAudioOutput.UsePlaybackDeviceSelector(devices =>
+        devices.FindByUsbId(0x04e8, 0x7083));   // null when absent: default device
+
+From then on WaveOutEvent, AudioFilePlayer, SoundEffectClip, MidiMusicPlayer,
+MultiTrackPlayer and PacketAudioPlayer all play on that device. The selector
+is given the engine's playback devices, freshly enumerated, each time the
+shared output starts (the first sound, and the first sound after Shutdown()),
+and returns the DeviceInfo to open or null for the default device. Like the
+other start-up hooks it must be registered while the output is stopped,
+survives Shutdown, is cleared with null, and must not reenter shared-output
+operations. When no selector is registered nothing is enumerated and the
+default device opens exactly as before. A chosen device that fails to open
+fails the start (it does not fall back silently). To see what is playing:
+
+    SharedAudioOutput.TryObserveOutput((engine, device) =>
+        Console.WriteLine(device.Info?.Name ?? "default device"));
+
+HARDWARE IDENTITY. Names are for showing to people ("USB Audio Analog Stereo"
+says nothing about which product it is). Every DeviceInfo in
+engine.PlaybackDevices / engine.CaptureDevices also carries:
+
+  Transport        DeviceTransport  Usb, Pci, Bluetooth, FireWire, Other, or
+                                    Unknown (the default)
+  UsbVendorId      ushort?          USB idVendor of a USB device, else null
+  UsbProductId     ushort?          USB idProduct of a USB device, else null
+  UsbSerialNumber  string           the USB device's own serial number
+                                    string; "" when none or unknown (never null)
+  HardwarePath     string           where the hardware sits in the OS device
+                                    tree; "" when unknown (never null)
+  IsUsbDevice(vendorId, productId)  true when both USB ids match
+
+and devices.FindByUsbId(vendorId, productId) (an extension on
+IEnumerable<DeviceInfo>) returns the first matching device or null. USB ids
+are written in hexadecimal: lsusb's "04e8:7083" is FindByUsbId(0x04e8, 0x7083).
+One card can appear more than once (the alsa backend lists each of its PCM
+devices; a card may have several outputs) - FindByUsbId takes the first in
+enumeration order; filter on OsDeviceId or Name as well when it matters.
+UsbSerialNumber tells apart two units of the same model when they report one
+(many do not, and some cheap devices all report the same one); HardwarePath
+tells them apart by port: on Linux it is the hardware's sysfs folder, e.g.
+/sys/devices/pci0000:00/0000:00:14.0/usb1/1-8/1-8.2 for a USB device, the
+same across reboots and re-plugging into the same port.
+
+WHERE IT COMES FROM, PER PLATFORM (the bundled MiniAudioEngine):
+
+  Linux, pulseaudio backend (the default on PulseAudio and PipeWire desktops):
+      the sound server's own properties for each sink/source (device.bus,
+      device.vendor.id, device.product.id), completed from the sound card's
+      sysfs entry the server names (serial number, hardware path). A sink's
+      MONITOR source is not hardware input and stays Unknown. Bluetooth
+      devices report Transport = Bluetooth and no USB ids.
+  Linux, alsa backend: from sysfs for the card a PCM name names (hw:1,0,
+      plughw:CARD=Audio,DEV=0, ...). Plugin names (default, pipewire,
+      sysdefault, null) name no hardware and stay Unknown.
+  Windows, macOS, other backends, other platforms: not filled - every device
+      reports Transport = Unknown and no USB ids. Recognise devices there by
+      OsDeviceId (below).
+  Android (CodeBrix.Audio.Android): not filled by that package.
+
+Virtual devices (a null sink, a network sink, the default-device alias) are
+Unknown on every platform. Reading the identity never fails enumeration: what
+cannot be read is simply left unknown.
+
+THE SAME WITHOUT THE SHARED OUTPUT. When driving the Engine yourself:
+
+    using var engine = new MiniAudioEngine();
+    engine.UpdateAudioDevicesInfo();
+    DeviceInfo? headset = engine.PlaybackDevices.FindByUsbId(0x04e8, 0x7083);
+    using var device = engine.InitializePlaybackDevice(headset, format); // null = default
+
+Capture is symmetric: engine.CaptureDevices.FindByUsbId(...) and
+InitializeCaptureDevice.
 
 
 CAPTURE DEVICES: OPERATING-SYSTEM DEVICE IDS AND CAPTURE TIMESTAMPS
@@ -1226,6 +1353,1095 @@ SoundFontSynthesizer drives both from CC 91 and CC 93, and ModestSynth's General
 MIDI synthesizer drives the same two classes the same way, which is why a piece
 sounds like it is in one room whichever of them plays it.
 
+THERE IS ONE REVERB IN THE FAMILY. Reverb, the Engine's AlgorithmicReverbModifier
+and the Decent Sampler engine's convolution effect are all FRONTS over one
+shared implementation in the bundled Engine, used in three arrangements:
+
+  - MONO SEND - Reverb: one mono send in, the stereo wet signal out. The
+    SoundFont and General MIDI synthesizers and the Decent Sampler reverb
+    effect use it, and it sounds exactly as it always has.
+  - PER CHANNEL - AlgorithmicReverbModifier (CodeBrix.Audio.Engine.Modifiers):
+    an insert effect with its own tank, pre-delay and slow modulation for every
+    channel of the format, blended with the dry sound. READ THE NEXT SECTION
+    before using it.
+  - LOCATION - the reverb of an ACOUSTIC LOCATION: early reflections, a tail
+    with its own decay time in the low, mid and high bands, discrete echoes,
+    room resonances, or convolution with a recorded impulse response. It is
+    reached through AcousticLocationSampleProvider (any sound, as a plain
+    effect), AlgorithmicReverbModifier.Location, and a spatial scene - see
+    ACOUSTIC LOCATIONS. Reverb itself has no location setting.
+
+
+ALGORITHMICREVERBMODIFIER.SCALETOSAMPLERATE - ENABLE IT IN ALL NEW CODE
+=======================================================================
+AlgorithmicReverbModifier is the Engine's reverb SoundModifier: add it to any
+SoundComponent (a SoundPlayer, a Mixer...) with AddModifier, or to a
+Composition's Modifiers.
+
+THE PROBLEM. Its delay lines are the classic published reverb lengths, which
+are SAMPLE COUNTS AT 44,100 Hz. With ScaleToSampleRate OFF they are used as
+sample counts at WHATEVER RATE THE FORMAT HAS, so THE ROOM CHANGES SIZE WITH
+THE SAMPLE RATE: a little smaller at 48 kHz than at 44.1 kHz, and at 96 kHz
+every delay is 0.46 of its 44.1 kHz length and the tail dies about twice as
+fast. The same settings sound like different rooms on different devices.
+
+THE FIX. ScaleToSampleRate = true scales the lengths from 44,100 Hz to the
+format's rate, so the delays, the modulation's sweep and the decay time are the
+SAME IN SECONDS AT EVERY RATE. At 44.1 kHz on and off are identical.
+
+IT IS OFF BY DEFAULT ONLY FOR COMPATIBILITY: existing code and saved composition
+projects keep the room size they always had at each rate. The setting is saved
+in a project; a project saved before it existed loads with it off.
+
+ENABLE IT IN ALL NEW CODE:
+
+    using CodeBrix.Audio.Engine.Modifiers;
+    using CodeBrix.Audio.Engine.Structs;
+
+    var reverb = new AlgorithmicReverbModifier(AudioFormat.Dvd)   // 48 kHz stereo
+    {
+        ScaleToSampleRate = true,          // ALWAYS, in new code
+        RoomSize = 0.7f,
+        Wet = 0.3f,
+    };
+    soundPlayer.AddModifier(reverb);       // any SoundComponent
+
+Set it BEFORE playback: changing it rebuilds the delay lines, so whatever tail
+was ringing is dropped. It does nothing while a Location is set (below).
+
+THE MODIFIER NO LONGER CUTS ITS OWN TAIL OFF. Its slow modulation used to empty
+a comb filter every time it moved one, so the tail died about half a second in
+whatever RoomSize said, and the modulation allocated on the audio thread. Now
+the tail rings as long as RoomSize says and nothing allocates while it plays.
+And a PreDelay of exactly 100 ms now delays by 100 ms (it used to wrap round to
+no delay at all). Both are deliberate changes to its sound; saved projects keep
+their settings and now keep their tail.
+
+A LOCATION INSTEAD OF THE TANK. Set Location to an AcousticLocation and the
+location's reverb (early reflections, tail, echoes, resonances, or its impulse
+response, decorrelated across every channel) replaces the modifier's own tank:
+
+    reverb.Location = AcousticLocations.Church;   // CodeBrix.Audio.Engine.Acoustics
+
+RoomSize, Damp, Width, PreDelay, Mix and ScaleToSampleRate are then unused, and
+Wet becomes the BALANCE: at 0.5 (the default) the dry sound and the location's
+reverb are both at full level, as the location describes them; towards 0 the
+reverb fades out, towards 1 the dry sound does. null (the default) or
+AcousticLocation.None keeps the modifier's own reverb exactly as it was.
+Setting a location builds its reverb on the calling thread; changing from one
+location to another crossfades (the old tail rings on), and switching between
+the tank and a location crossfades over 50 ms.
+
+SAVED PROJECTS NOW KEEP EVERY EFFECT SETTING. A composition project
+(CompositionProjectManager.SaveProjectAsync / LoadProjectAsync) used to come
+back with every effect at its defaults - the saved parameters were written
+under one spelling and looked for under another - and a parameter holding an
+object or a list (a ParametricEqualizer's Bands) was never written at all. Both
+directions now round-trip. A Location is saved by name or by value - see "IN
+SAVED PROJECTS" under ACOUSTIC LOCATIONS.
+
+
+ACOUSTIC LOCATIONS
+==================
+An ACOUSTIC LOCATION (AcousticLocation, in CodeBrix.Audio.Engine.Acoustics - an
+Engine namespace, shipped in this same package) is what a place does to sound:
+"play this as if in a cathedral". It is a DESCRIPTION, immutable and safe to
+share between any number of effects and scenes on any thread; each effect that
+uses it builds its own reverb from it.
+
+THE BUILT-IN LIST. AcousticLocations has one static property per place, and
+AcousticLocations.All lists them in a fixed order, None first:
+
+  Outdoors                 OpenField, Forest, Canyon
+  Rooms                    Closet, SmallRoom, MediumRoom, LargeRoom, LivingRoom,
+                           TiledBathroom, Hallway, Stairwell, RecordingBooth
+  Halls and churches       SmallHall, LargeHall, ConcertHall, Auditorium,
+                           Church, Cathedral
+  Underground and enclosed SmallCave, LargeCave, Tunnel, SewerPipe,
+                           ParkingGarage, CarInterior
+  Large venues             Arena, Stadium
+  Special                  Underwater
+  Heard from inside        NextRoomThroughWall, ThroughClosedDoor,
+    (the sound OUTSIDE,    BehindWindow, NeighboursThroughCeiling,
+    the listener inside    OutsideClub, InsideClosedCar, AircraftCabin,
+    something; each has    InsideShipHull, InsideHelmet, UnderBlankets,
+    a barrier - below)     InsideTent, UnderPillow, InsideCupboard, InWomb,
+                           InsideEgg, HeadUnderWater
+  No location              None (the same object as AcousticLocation.None):
+                           the dry sound
+
+The heard-from-inside places come last in AcousticLocations.All, and
+AcousticLocations.HeardFromInside lists them alone.
+
+Their registry names are the spaced forms - "Open field", "Tiled bathroom",
+"Car interior", "Underwater" - matched case-insensitively. Every built-in is
+defined PHYSICALLY (plausible dimensions and a material on each surface, run
+through the same room maths you can use) and then adjusted by ear where a box
+of uniform surfaces falls short of the real place: the canyon and the large
+cave get discrete echoes, and the open field, the forest and under water get
+explicit settings. UNDERWATER IS AN ARTISTIC APPROXIMATION, not a physical
+model: everything muffled and low-passed, with a short, dark, dense wash. Its
+SpeedOfSound (1480 m/s) is only a suggestion for a scene's Doppler (below).
+The heard-from-inside names read "Next room through a wall", "Through a closed
+door", "Behind a window", "Neighbours through the ceiling", "Outside a club",
+"Inside a closed car", "Aircraft cabin", "Inside a ship hull", "Inside a
+helmet", "Under blankets" (a sleeping bag too), "Inside a tent", "Under a
+pillow" (ears covered by hands or ear muffs too), "Inside a cupboard", "In the
+womb", "Inside an egg" and "Head under water". IN THE WOMB, INSIDE AN EGG,
+INSIDE A HELMET AND HEAD UNDER WATER ARE ARTISTIC APPROXIMATIONS. NONE OF THEM
+ADDS A SOUND OF ITS OWN - no heartbeat, no breathing, no wind, no engine: they
+only shape the sound you give them; bring those as sounds if you want them.
+TWO PAIRS THAT ARE EASY TO MIX UP:
+  - CarInterior is a sound INSIDE the car with you (a passenger, the radio);
+    InsideClosedCar is a sound OUTSIDE it (traffic, a siren) heard through the
+    body and glass.
+  - Underwater is a sound IN THE WATER with you; HeadUnderWater is a sound
+    ABOVE the surface (people at the side of a pool) heard with your head under
+    water - fainter and duller, in the same underwater wash.
+
+SOUND MADE OUTSIDE, HEARD FROM INSIDE: THE BARRIER. A location normally puts the
+source and the listener in the SAME space. An AcousticBarrier (Barrier on a
+location) says the sound is made OUTSIDE the listener's space and reaches it
+through something - a wall, a closed door, a window, a car body, a blanket:
+
+    new AcousticBarrier(
+        CutoffHz: 400f,                                  // highs cut from here
+        Slope: AcousticBarrierSlope.DecibelsPerOctave12, // 6, 12, 18 or 24
+        LevelDropDecibels: 12f)                          // quieter overall
+        .WithPanelResonance(120f, 1.2f, 4f)              // optional boom: Hz, Q, dB
+
+  - a Butterworth LOW-PASS at CutoffHz (20 to 20000 Hz) with a slope of 6, 12,
+    18 or 24 dB per octave (AcousticBarrierSlope; 12 by default; heavier
+    barriers steeper), a LEVEL DROP over the whole spectrum (0 to 60 dB), and
+    an optional gentle PANEL RESONANCE - a broad boost (PanelResonanceHz 20 to
+    4000, PanelResonanceQ 0.3 to 10, PanelResonanceGainDecibels 0 to 12) for
+    the boomy colour of a wall, a hull or a shell that vibrates as a whole.
+  - IT FILTERS EVERYTHING THAT ENTERS THE SPACE: the direct sound AND what
+    feeds the location's early reflections and reverb, so the space the
+    listener is in reverberates the already-muffled sound. It works in every
+    place a location applies - AcousticLocationSampleProvider,
+    AlgorithmicReverbModifier.Location and a spatial scene (every output
+    mode; an emitter's own Location uses that location's barrier). An
+    emitter's occlusion and transmission still apply on top.
+  - IN A SCENE, with a barrier the emitter's distance law scales its reverb
+    send as well as its direct sound (the source is outside the space, which
+    is all excited through the barrier); without one the send ignores distance,
+    as described under ROOMS. The UNSPATIALISED share of an emitter (spatial
+    blend below 1) is not filtered by the barrier.
+  - Changing location GLIDES the barrier's settings to the new location's over
+    the location crossfade - into, out of, or between barriers - so nothing
+    clicks. A location WITHOUT a barrier (null, the default) renders exactly as
+    it always did.
+
+YOUR OWN HEARD-FROM-INSIDE PLACE, defined once and then used by name:
+
+    var values = AcousticLocation.ParametersFromRoom(
+        new AcousticRoom(0.8f, 0.5f, 2.1f, AcousticSurfaces.All(AcousticMaterial.HeavyCurtain)));
+    values.Barrier = new AcousticBarrier(1000f, AcousticBarrierSlope.DecibelsPerOctave12,
+                                         LevelDropDecibels: 5f);
+    values.EarlyReflectionLevel = 0.2f;              // a tiny, dead space
+    AcousticLocationRegistry.Register(AcousticLocation.Create("In a sleeping bag", values));
+
+    // later, anywhere:
+    scene.Location = AcousticLocationRegistry.Get("in a sleeping bag");
+
+OR DERIVE ONE from any location - and GIVE IT A NEW NAME (a With... copy keeps
+the original's name, and a built-in's name cannot be registered):
+
+    var nextDoor = AcousticLocations.LivingRoom.WithBarrier(
+        new AcousticBarrier(400f, AcousticBarrierSlope.DecibelsPerOctave12, 12f),
+        "Living room, next door");
+    AcousticLocationRegistry.Register(nextDoor);
+
+WithBarrier(null, name) removes a barrier; location.Barrier reads it (null for
+none). A saved composition project keeps a location's barrier when the location
+is saved by value (absent = none).
+
+AS A PLAIN EFFECT ON ANY SOUND:
+
+    using CodeBrix.Audio.Engine.Acoustics;
+    using CodeBrix.Audio.Wave;
+    using CodeBrix.Audio.Wave.SampleProviders;
+
+    using var reader = new AudioFileReader("voice.wav");
+    var inPlace = new AcousticLocationSampleProvider(reader, AcousticLocations.Cathedral);
+    WaveFileWriter.CreateWaveFile16("voice-in-a-cathedral.wav", inPlace);
+
+    // Live, hand inPlace to a WaveOutEvent or a mixer instead; changing the
+    // place while it plays crossfades, and the old tail rings on:
+    inPlace.Location = AcousticLocationRegistry.Get("tiled bathroom");
+
+  The output is 32-bit float at the source's rate: a mono source comes out
+  STEREO, and a source of 2 to 16 channels keeps its channels, the reverb
+  decorrelated across them. DryLevel (default 1; 0 for the reverb alone) and
+  WetLevel (a factor on the location's own wet level, default 1) may change
+  while it plays. When the source ends the output carries on until the tail
+  has died away; PlayTail = false ends it with the source. The constructor's
+  third argument is the crossfade time for location changes (default 0.5 s).
+  Setting Location builds the new reverb ON THE CALLING THREAD - for a
+  convolution location, that is where its impulse response is prepared.
+
+ON THE ENGINE'S MODIFIER: AlgorithmicReverbModifier.Location - see the
+previous section; Wet becomes the dry/reverb balance.
+
+IN A SPATIAL SCENE: SpatialScene.Location and SpatialEmitter.Location - see
+SPATIAL (3D) SOUND. There each location in use has ONE shared reverb however
+many emitters are in it, every emitter adds its own early reflections from
+where it is, and distance changes the balance of direct and reverberant sound.
+
+THE REGISTRY. AcousticLocationRegistry maps names to locations, process-wide
+and thread-safe, so a location can be chosen - and saved in a project - by
+name. Every built-in is listed from the start and ITS NAME IS PROTECTED:
+registering anything under a built-in name throws InvalidOperationException,
+and a built-in cannot be unregistered. Registering the same instance again is a
+no-op, so start-up code may run twice; a DIFFERENT location under a taken name
+throws. A location registers under its own Name.
+
+    AcousticLocationRegistry.Register(location)
+    AcousticLocationRegistry.Get("cathedral")       // throws, listing the names
+    AcousticLocationRegistry.TryGet("cathedral", out var found)
+    AcousticLocationRegistry.Unregister("Wine cellar")   // yours only
+    AcousticLocationRegistry.Names / .Registered / .IsRegistered(name)
+                                                    / .IsBuiltIn(name)
+
+YOUR OWN LOCATIONS, three ways.
+
+  1. DERIVE a modified copy of any location with a With... method, and GIVE IT
+     A NEW NAME - without one the copy keeps the original's name, and a
+     built-in's name cannot be registered:
+
+    var dark = AcousticLocations.Cathedral.WithDecayScale(
+        new AcousticBands(1f, 1f, 0.6f), "Dark cathedral");   // low, mid, high
+    AcousticLocationRegistry.Register(dark);
+
+     With(Action<AcousticLocationParameters> change, name) changes anything;
+     WithName, WithDecayTimes, WithDecayScale, WithPreDelay, WithWetLevel,
+     WithWidth, WithEarlyReflectionLevel, WithDiffusion, WithEchoes,
+     WithResonances, WithDryBands, WithPositions, WithImpulseResponse and
+     WithBarrier each change one thing.
+
+  2. PHYSICALLY - a box room's size and a material on each surface:
+
+    var cellar = AcousticLocation.FromRoom("Wine cellar",
+        new AcousticRoom(6f, 2.6f, 14f,                         // width, height, depth (m)
+            new AcousticSurfaces(AcousticMaterial.RoughStone,   // floor
+                                 AcousticMaterial.Brick,        // ceiling
+                                 AcousticMaterial.Brick)));     // all four walls
+    AcousticLocationRegistry.Register(cellar);
+
+     The decay time of each band comes from Eyring's formula (Sabine's with
+     FromRoom(name, room, DecayFormula.Sabine)), the pre-delay and early
+     reflections from the geometry, the wet level from the critical distance,
+     and - for small rooms - resonances at the lowest axial modes.
+     AcousticLocation.ParametersFromRoom(room) returns exactly those values to
+     inspect or adjust first; the room itself reports ComputeDecayTimes,
+     CriticalDistance, MeanFreePath and AxialModeFrequencies.
+     AcousticSurfaces also takes six materials (floor, ceiling, left, right,
+     front, back), and AcousticSurfaces.All(material) puts one everywhere.
+     MATERIALS: AcousticMaterial.Concrete, Brick, Stone, RoughStone, Plaster,
+     Glass, CeramicTile, Metal, WoodPanel, WoodenFloor, Carpet, HeavyCurtain,
+     AcousticTile, Earth, Grass, Snow, Foliage, WaterSurface, Audience, and
+     OpenAir (nothing there - the open sky); AcousticMaterial.BuiltIn lists
+     them. Each is an absorption coefficient per band and a scattering
+     coefficient. The values were chosen for this library as plausible round
+     figures and tuned so the built-in locations come out sensibly: a starting
+     point, not measured data. Make your own with
+     new AcousticMaterial("Cork", new AcousticBands(0.05f, 0.2f, 0.3f), 0.3f).
+
+  3. DIRECTLY, by acoustic values:
+
+    var values = new AcousticLocationParameters
+    {
+        PreDelaySeconds = 0.03f,
+        DecayTimes = new AcousticBands(2.2f, 1.8f, 1.1f),   // seconds, per band
+        WetLevel = 0.6f,
+    };
+    values.Echoes.Add(new AcousticEcho(DelaySeconds: 0.45f, Level: 0.3f));
+    var hall = AcousticLocation.Create("My hall", values);
+
+     AcousticLocationParameters holds the pre-delay; the decay time (T60) per
+     band and the crossovers between the bands (500 Hz and 4 kHz by default);
+     the room box for the early reflections (derived from the pre-delay when
+     not given); surface materials or one reflection factor per band; the
+     early-reflection level; diffusion, density and modulation; up to 8 echoes
+     (AcousticEcho: delay, level, damping, feedback) and up to 8 resonances
+     (AcousticResonance: frequency, Q, gain); the wet level; the width; a
+     filter on the direct sound (DryBands); the speed of sound; and an
+     optional Barrier (the sound heard from inside something, above). Every
+     property has a sensible default, and ranges are checked when the location
+     is created. location.ToParameters() returns a copy of any location's
+     values to start from.
+
+CONVOLUTION AND HYBRID. A location can convolve with an IMPULSE RESPONSE - a
+recording of how a real space answers a click - on its own, or HYBRID: the
+recording for the early part and the library's own tail after a transition
+time.
+
+    var ir = ImpulseResponseFile.Load("hall-ir.wav");   // any readable format
+    var recorded = AcousticLocation.FromImpulseResponse("Recorded hall", ir);
+    var hybrid = AcousticLocation.FromImpulseResponse(
+        "Recorded hall, hybrid", ir, hybridTransitionSeconds: 0.08f);
+
+    // No file to hand? A reproducible synthetic response, made in code:
+    var made = AcousticImpulseResponse.CreateSynthetic(
+        new AcousticBands(2f, 1.6f, 0.9f), sampleRate: 48000);
+
+  A mono file gives a mono response and a stereo file a stereo one (a file
+  with more channels: its first two). The response is resampled to the running
+  rate and normalised to unit energy, so WetLevel means the same as for a
+  parametric location, and it is cut up and transformed on the thread that
+  ASSIGNS the location - never on the audio thread. Its cost while playing
+  grows with its length: a few seconds is normal, tens of seconds expensive (30
+  seconds is the longest accepted). A hybrid tail takes its decay times from
+  the response unless HybridDecayFromResponse is false. A recorded response
+  usually begins with the direct sound itself: as a plain effect that is often
+  what you want (turn DryLevel down to hear the recording as it was), but in a
+  spatial scene, which renders every emitter's direct sound itself, trim it
+  with ir.TrimStart(seconds). No impulse responses ship with the library.
+
+IN SAVED PROJECTS. An AlgorithmicReverbModifier's Location is saved in a
+composition project BY NAME when it is the location registered under that name
+(every built-in, and any you registered), and otherwise BY VALUE. A project that
+names a location of your own loads it only if the application has registered it
+again BEFORE loading; an unknown name leaves that effect without a location and
+logs a warning. An impulse response is never written into a project: a
+convolution or hybrid location saved by value comes back with its parametric
+values only, unless a location of the same name is registered - register
+convolution locations to have them load exactly.
+
+
+VARIABLE-RATE SAMPLE PLAYBACK
+=============================
+For a short recording played again and again - footsteps, impacts, calls, a
+plucked note - with each play at its OWN pitch, level and start point, and many
+plays at once (all in CodeBrix.Audio.Wave.SampleProviders):
+
+  SampleBuffer           the recording, decoded ONCE into memory as 32-bit float
+                         at its own rate and channel count, never changed
+                         afterwards. FromFile(path), FromStream(stream,
+                         fileNameOrExtension), FromSamples(span, sampleRate,
+                         channels), FromSamples(span, WaveFormat),
+                         FromSampleProvider(provider). Every play reads this
+                         one array; nothing is copied per play.
+  SamplePlaybackPool     an ISampleProvider that mixes any number of plays and
+                         recycles each voice when its play ends. Play(buffer,
+                         options) returns a SamplePlaybackHandle. It NEVER ends:
+                         silence when nothing plays.
+  SamplePlayback         ONE play as an ISampleProvider of its own, which ends
+                         when the recording does (or, looping, when stopped).
+  SamplePlaybackOptions  how a play sounds. Read when the play starts and not
+                         kept, so one instance can be changed and reused.
+  PlaybackVariation      seeded random variation of pitch, level and start.
+  PitchRatio             FromSemitones(semitones, cents), FromCents(cents),
+                         ToCents(ratio), ToSemitones(ratio).
+
+    using CodeBrix.Audio.Wave;                   // SharedAudioOutput, WaveOutEvent
+    using CodeBrix.Audio.Wave.SampleProviders;
+
+    SharedAudioOutput.Configure(48000);          // the pool's rate must match
+    var step = SampleBuffer.FromFile("footstep.wav");   // any rate: plays at pitch
+    var pool = new SamplePlaybackPool(48000, 2);
+    var output = new WaveOutEvent();
+    output.Init(pool);
+    output.Play();
+
+    var walking = new SamplePlaybackOptions
+    {
+        Variation = new PlaybackVariation(seed: 7)
+        {
+            MinPitchCents = -60, MaxPitchCents = 60,   // never the same step twice
+            MinGainDb = -3, MaxGainDb = 0,
+        },
+    };
+    pool.Play(step, walking);                    // fire and forget, as often as you like
+
+    SamplePlaybackHandle hum = pool.Play(step, new SamplePlaybackOptions
+    {
+        Rate = PitchRatio.FromSemitones(-12), Loop = true, Gain = 0.5f,
+    });
+    hum.SetRate(PitchRatio.FromSemitones(-10));  // from the pool's next block
+    hum.Stop(fadeSeconds: 0.2);
+
+SamplePlaybackOptions (defaults in brackets):
+  Rate (1)               a ratio of the recording's own speed: 2 is an octave
+                         up and twice as fast, 0.5 an octave down. 1 ALWAYS
+                         means "at the recorded pitch": a recording at another
+                         rate than the output is played with the difference
+                         folded into the rate, with no separate conversion pass.
+  Gain (1)               linear.
+  StartOffsetSeconds (0) where in the recording to start.
+  DelaySeconds (0)       wait this long, in output time, before sounding -
+                         counted in samples from the block the play first
+                         renders, so plays started together keep their spacing
+                         to the sample. pool.FramesRendered is the pool's own
+                         clock, for scheduling ahead.
+  FadeInSeconds (0)      for a play that starts part-way into a sound.
+  Loop (false), LoopStartFrame (0), LoopEndFrame (null = the end)
+                         loop points in FRAMES of the recording, exact to the
+                         sample; a looping play sounds until it is stopped.
+  Channel (null)         play one channel of a multichannel recording, as mono
+                         (null = all channels). A sound placed in space wants one.
+  Interpolation          SampleInterpolation.CatmullRom (the default: cheap and
+                         clean for small transpositions) or WindowedSinc
+                         (Kaiser-windowed, several times the cost, flatter to the
+                         top of the band, and when transposing up it filters out
+                         what would otherwise fold back as faint inharmonic
+                         tones). A play whose effective rate is exactly 1 copies
+                         the recording sample for sample either way.
+  Variation (null)       a PlaybackVariation. Every play started with these
+                         options draws one pitch offset (cents), one level
+                         offset (dB) and one extra start offset (seconds), each
+                         uniform in its Min..Max range, from a SplitMix64
+                         generator seeded by its Seed: the same seed and the
+                         same sequence of plays give exactly the same output, on
+                         any machine. Reset() starts the sequence again.
+
+THE HANDLE. SetRate(rate), SetGain(gain) (glides over a few milliseconds) and
+Stop(fadeSeconds) (10 ms by default) take effect at the start of the pool's
+next block; IsPlaying says whether it still sounds. A handle remembers WHICH
+play it was given for: once that play has ended its methods do nothing and
+return false, and it can never reach a later play that reuses the same voice.
+IsValid is false for a dropped play.
+
+THE POOL. new SamplePlaybackPool(sampleRate, channels = 2, maxVoices = 256).
+Play, StopAll and the handles are safe from any control thread; Read, on the
+audio thread, takes no lock and allocates nothing once enough voices exist.
+Voices are created on demand up to MaxVoices; when every one is busy a play is
+DROPPED - an invalid handle comes back and DroppedPlayCount counts it - rather
+than cutting another off. Each play's channels are fitted to the pool's: a mono
+play goes to every channel, a multichannel play into a mono pool is averaged,
+otherwise channel goes to channel. ActiveCount, Capacity and FramesRendered
+report on it.
+
+ONE PLAY ON ITS OWN. new SamplePlayback(buffer, outputSampleRate, options) is an
+ordinary ISampleProvider at the given rate, with the recording's channel count
+(one channel when Channel picks one); it returns fewer samples than asked for
+once, at the end, and then 0. Rate and Gain may be set and Stop(fadeSeconds)
+called from another thread while it plays; IsFinished says when it is done.
+A spatial scene plays recordings exactly this way (see the next section).
+
+MEMORY. A SampleBuffer holds the whole recording at four bytes per sample per
+channel: right for short sounds, wrong for a soundtrack - stream those with
+AudioFilePlayer. For a sound that only ever plays at its recorded pitch,
+SoundEffectClip is the simpler choice.
+
+
+SPATIAL (3D) SOUND
+==================
+A SpatialScene (CodeBrix.Audio.Spatial) holds a LISTENER and any number of
+sound EMITTERS in 3D space and renders them - by default for HEADPHONES: every
+sound arrives from its direction, at its distance, through a model of the
+listener's head, and stays where it is in the world while the head turns. It
+can render for LOUDSPEAKERS instead (see OUTPUT MODES below). The scene is an
+ordinary ISampleProvider - 32-bit float at the rate you choose; stereo for
+headphones, the layout's channels for speakers - so it feeds the shared output
+(stereo), a WaveOutEvent, a mixer or a file writer like any other source.
+Listen to the headphone modes on headphones: the cues are binaural.
+
+A SOUND CIRCLING THE LISTENER'S HEAD:
+
+    using System;
+    using System.Threading;
+    using CodeBrix.Audio.Spatial;
+    using CodeBrix.Audio.Spatial.Motion;
+    using CodeBrix.Audio.Wave.SampleProviders;   // SignalGenerator
+
+    var scene = SpatialScene.CreateForSharedOutput();
+    var tone = new SignalGenerator(scene.SampleRate, 1) { Frequency = 440, Gain = 0.2 };
+    scene.AddEmitter(tone, new SpatialEmitterOptions
+        { Motion = OrbitMotion.AroundListener(radius: 2f, secondsPerTurn: 4f) });
+    using var player = scene.Play();
+    Thread.Sleep(TimeSpan.FromSeconds(12));
+
+COORDINATES are OpenXR's: +X RIGHT, +Y UP, -Z FORWARD, in metres. A pose is a
+System.Numerics Vector3 position and Quaternion orientation; with the identity
+orientation the listener (and an emitter) faces -Z. The listener starts at the
+origin facing -Z, so (0, 0, -2) is two metres straight ahead and (3, 0, 0)
+three metres to the right.
+
+THE SCENE.
+  new SpatialScene(sampleRate, options = null)
+                            for offline rendering (scene.Read) or an output you
+                            drive yourself; 8,000 to 384,000 Hz.
+  SpatialScene.CreateForSharedOutput(options = null)
+                            at the shared output's rate (48 kHz when nothing
+                            has set one), ready for scene.Play(), which plays it
+                            through the shared output (mono or stereo only)
+                            and returns the IWavePlayer - dispose it, or Stop,
+                            to stop.
+  scene.AddEmitter(ISampleProvider source, SpatialEmitterOptions options = null)
+  scene.AddEmitter(SampleBuffer buffer, SpatialEmitterOptions options = null,
+                   SamplePlaybackOptions playback = null)   // a recording
+  scene.RemoveEmitter(emitter, fadeSeconds = 0.01)  // or emitter.Remove(...)
+  scene.Listener / .Emitters / .Hrtf / .MasterGain / .Location
+  scene.SampleRate / .WaveFormat / .FramesRendered / .TimeSeconds
+  scene.OutputMode / .SpeakerLayout (null in the headphone modes)
+The scene NEVER ENDS: Read always fills the whole buffer, with silence when
+nothing plays. It renders in sub-blocks of SpatialSceneOptions.SubBlockFrames
+(32 by default) on its own clock: every source is read exactly one sub-block at
+a time, every parameter is recomputed at each sub-block and interpolated per
+sample, and motions are evaluated at the exact sample time. The output is
+therefore the same however it is read, and the same on every run for the same
+inputs.
+
+SAMPLE RATES. A source handed over as an ISampleProvider must run AT THE
+SCENE'S RATE - another rate throws ArgumentException, because nothing here
+resamples silently. Load recordings as a SampleBuffer and use the SampleBuffer
+overload: it plays them through the variable-rate player, which folds any rate
+difference into the playback rate. A mono source is used as it is; a
+multichannel one is averaged to mono, or one channel is picked with
+SpatialEmitterOptions.SourceChannel.
+
+EMITTERS. SpatialEmitterOptions sets an emitter's starting state, so it sounds
+right from its very first sample; every option except SourceChannel is also a
+property of the returned SpatialEmitter, changeable while it plays:
+
+  Position, Orientation    where it is and which way it faces; SetPose(position,
+                           orientation) changes both as ONE change
+  Velocity (null)          a velocity to report for a directly positioned
+                           emitter (null = measured from its position changes);
+                           decides FaceDirectionOfTravel. Doppler always follows
+                           the actual positions.
+  Motion (null)            a built-in motion (below); Position is ignored while
+                           one is set. Assigning one restarts its clock.
+  OrientationMode          Fixed (the default: its Orientation),
+                           FaceDirectionOfTravel or FaceListener - what its
+                           directivity is measured from
+  Gain (1)                 linear; glides
+  IsPaused                 (StartPaused in the options) pausing fades out, then
+                           costs nothing: the source is not read, so a recording
+                           resumes where it was
+  DistanceModel, AirAbsorption (null = the scene's), Directivity (null = omni)
+  DopplerEnabled (false)   see DOPPLER
+  Occlusion (0), Transmission (nothing)     see OCCLUSION
+  SpatialBlend (1)         see SPATIAL BLEND
+  ReverbSend (1), Location (null = the scene's)   see ROOMS
+  RemoveWhenSourceEnds (true)   the emitter leaves the scene once its source
+                           has ended and its last sound has played out
+  HasSourceEnded, IsRemoved, Scene, Source   (read-only)
+
+THE LISTENER (scene.Listener). Position (the centre of the head) and
+Orientation; SetPose(position, orientation) hands both over as ONE change, so
+they are never seen half applied; SetYawPitch(yawDegrees, pitchDegrees = 0):
+0 faces -Z, POSITIVE YAW TURNS TO THE LEFT (the right-handed rotation about +Y),
+positive pitch looks up. Velocity and Motion work as for emitters, except that
+a motion relative to the listener cannot move the listener (ArgumentException).
+Set the pose as often as the head moves - a headset's 90 times a second is fine.
+
+PERSPECTIVE CORRECTION (flat-screen applications, OFF by default). A game camera
+usually shows 90 degrees or more across the picture, but the screen fills only
+some 40 to 60 degrees of the player's sight, so a sound drawn at the picture's
+edge is heard further round than it is SEEN. Listener.PerspectiveCorrection maps
+every emitter's direction from where the camera sees it to where the viewer sees
+it on the screen:
+
+    scene.Listener.PerspectiveCorrection = new PerspectiveCorrection(
+        horizontalFieldOfViewDegrees: 90f,      // the camera's
+        strength: 1f,                           // 0 = none, 1 = full
+        screenHalfAngleDegrees: 25f);           // centre-to-edge of the screen,
+                                                //   as the viewer sees it
+
+It scales the lateral (and vertical) component of each direction in the head
+frame - straight ahead, behind and the two sides stay where they are, the
+picture's edge lands on the screen's edge. screenHalfAngleDegrees defaults to
+30 (a typical desk); set it from the real geometry when known: atan(half the
+screen width / viewing distance). verticalFieldOfViewDegrees and
+screenVerticalHalfAngleDegrees (both or neither) set the vertical factor apart;
+by default it equals the horizontal one. null switches it off, and then nothing
+about the rendering changes. Do NOT use it in VR, where the camera IS the head.
+
+BUILT-IN MOTION (CodeBrix.Audio.Spatial.Motion) is evaluated on the AUDIO
+clock, so it is sample-accurate and independent of how often your code updates.
+Every motion supplies a position AND a velocity, and the velocity drives
+Doppler and the direction of travel exactly.
+
+  new StaticMotion(position)
+  new LinearMotion(start, direction, speed, length = null, end = Stop)
+      at the end of length: LinearMotionEnd.Stop, Bounce or Loop
+  LinearMotion.Outward(origin, direction, speed, startDistance = 0,
+                       stopDistance = null, relativeToListener = false)
+  LinearMotion.Inward(origin, direction, speed, startDistance,
+                      stopDistance = 0, relativeToListener = false)
+  LinearMotion.Between(from, to, speed, end = Stop)
+  new OrbitMotion(centre, radius, degreesPerSecond, direction = Clockwise,
+                  startAngleDegrees = 0, axis = null)    // axis: +Y (level)
+  OrbitMotion.AroundListener(radius, secondsPerTurn, direction = Clockwise,
+                             height = 0)     // follows the listener as it walks
+  new WaypointPathMotion(waypoints, interpolation = Linear, loop = false)
+      new Waypoint(timeSeconds, position); WaypointInterpolation.Smooth is a
+      curve through every waypoint with continuous velocity. For a seamless
+      loop, start at time 0 and end where you began.
+
+A motion's time 0 is the start of the scene's next sub-block after it is
+assigned. RelativeToListener (an init property; the factories' flag) makes its
+positions offsets from the listener's position - not turned with the head.
+Motions are immutable, and one instance may drive any number of emitters.
+Derive from SpatialMotion for anything else: Evaluate(seconds) runs on the
+audio thread and must be a pure, fast, allocation-free function of its
+argument. An emitter with no motion goes wherever you set it, as often as a
+game updates it.
+
+DISTANCE, AIR, DIRECTIVITY (CodeBrix.Audio.Spatial.Models). Each is a model
+object: distance and air are set for the scene (SpatialSceneOptions) and may
+be overridden per emitter; directivity is per emitter.
+
+  DistanceModel.Default     a KneeDistanceModel: gain 1 at 1 m, 1/d (6 dB per
+                            doubling) out to a 12 m knee, then 3 dB per doubling
+                            so far sounds stay audible, fading to silence
+                            between 70 and 80 m; never louder than at 0.5 m.
+                            new KneeDistanceModel(referenceDistance,
+                            minimumDistance, kneeDistance, maximumDistance,
+                            fadeDistance) changes any of those.
+  new InverseDistanceModel(minimumDistance = 1, rolloff = 1, maximumDistance)
+                            full level to the minimum, then
+                            min / (min + rolloff * (d - min))
+  DistanceModel.None        no change with distance
+  DistanceModel.FromFunction(distance => gain)
+
+  AirAbsorptionModel.Default  0.002 / 0.015 / 0.1 dB per metre in the low, mid
+                            and high bands (the highs 2 dB down at 20 m, 8 dB
+                            at 80 m)
+  new CoefficientAirAbsorption(low, mid, high)   dB per metre
+  AirAbsorptionModel.None, AirAbsorptionModel.FromFunction(d => ThreeBandGains)
+
+  DirectivityModel.Omnidirectional   the default
+  new ConeDirectivity(innerAngleDegrees, outerAngleDegrees, outerGain,
+                      outerDulling = 0)   FULL cone angles; outside the outer
+                            cone every band is scaled by outerGain and the highs
+                            dulled - 1 leaves only the lows behind the source,
+                            the way a voice or a horn sounds from behind
+  new PolarDirectivity(weight, power = 1)   0 omnidirectional, 0.5 cardioid
+                            (silent straight behind), 1 dipole;
+                            PolarDirectivity.Cardioid and .Dipole are ready-made
+  DirectivityModel.FromFunction(cosAngle => ThreeBandGains)
+
+ThreeBandGains(low, mid, high) are linear gains split at
+SpatialSceneOptions.LowCrossoverHz and HighCrossoverHz (500 Hz and 4 kHz by
+default); ThreeBandGains.One, .Zero, .Uniform(gain), .FromDecibels(l, m, h).
+Models and their callbacks run on the AUDIO thread, once per emitter per
+sub-block: keep them fast, allocation-free and thread-safe. The built-in models
+are immutable and may be shared by any number of emitters and scenes.
+
+DOPPLER IS OFF BY DEFAULT. With DopplerEnabled, an emitter's sound travels
+through a propagation delay that follows its distance, so its pitch rises as it
+approaches and falls as it recedes - for emitter and listener movement alike,
+and for any source. It is OFF by default because a tracked head never holds
+still: the small, constant jitter of a headset's position would put a faint
+pitch wobble on every sound. Switch it on for things that really move -
+vehicles, fly-bys, projectiles. Switching crossfades, and the first switch-on
+allocates the emitter's delay line on the calling thread. The scene's options:
+SpeedOfSound (343 m/s), DopplerMaxPitchRatio (2: at most an octave either
+way), DopplerSmoothingSeconds (0.03 - keeps position jitter out of the pitch
+while a steady movement still gets its exact shift), DopplerMaxDelaySeconds
+(0.5, about 171 m; further sources are held there), DopplerInterpolation
+(CatmullRom; WindowedSinc is cleaner for bright, fast sounds and costs much
+more) and DopplerSwitchSeconds (0.02).
+
+OCCLUSION AND TRANSMISSION are supplied by YOUR code: the library owns no
+geometry. emitter.Occlusion is how much of the direct sound an obstacle blocks,
+0 (clear) to 1 (fully blocked); the blocked share passes through
+emitter.Transmission, what the obstacle lets through per band (by default
+nothing, so an occlusion of 1 silences the direct sound):
+
+    emitter.Occlusion = 1f;                                         // a wall
+    emitter.Transmission = new ThreeBandGains(0.3f, 0.08f, 0.02f);  // some lows
+
+Changes glide over SpatialSceneOptions.OcclusionSmoothingSeconds (0.05 s).
+For a source partly behind a corner, VolumetricOcclusion treats it as a sphere
+and tests segments to points spread through it with YOUR ray test:
+
+    emitter.Occlusion = VolumetricOcclusion.Estimate(
+        listenerPosition, sourceCentre, sourceRadius: 0.5f, rayCount: 32,
+        (from, to) => myPhysics.SegmentHitsAnything(from, to));
+
+Call it on a game or worker thread a few times a second, NEVER on the audio
+thread (your ray test may take any time); the scene smooths the result. It is
+seeded (seed, default 0), so the same call gives the same answer.
+
+SPATIAL BLEND. emitter.SpatialBlend runs from 1 (fully placed in space, the
+default) to 0 (the source as it is, in both ears, with no distance, direction
+or room processing - only its gain), crossfaded smoothly in between: for music
+that should not move, interface sounds, or a sound that becomes positional.
+
+THE HEAD MODEL AND THE HRTF SEAM (CodeBrix.Audio.Spatial.Hrtf). Every emitter
+is rendered through the scene's HrtfModel. The default, AnalyticHeadModel.
+Default, is a parametric head with no measured data and so no data licence:
+the time difference between the ears from Woodworth's formula, a head-shadow
+filter per ear, a pinna notch that moves with elevation, direction colouring
+for front, back and above, a rear cue, and near-field ear levels. Its settings
+are an AnalyticHeadModelOptions - HeadRadius (0.0875 m), SpeedOfSound,
+SmoothingSeconds, RearCue (RearCue.Default, RearCue.Off, or new
+RearCue(HighCutDb: 6f, LevelDb: 1.5f)), PinnaNotchDepth, PinnaNotchCentreHz,
+PinnaNotchSpanHz, ShadowMinimumAlpha, ShadowMinimumAngleDegrees,
+ColouringStrength, NearFieldEarLevels, NearFieldMinimumDistance:
+
+    var head = new AnalyticHeadModel(new AnalyticHeadModelOptions { HeadRadius = 0.095f });
+    var scene = new SpatialScene(48000, new SpatialSceneOptions { Hrtf = head });
+
+scene.Hrtf = otherModel switches model while the scene plays, crossfading every
+emitter over SpatialSceneOptions.HrtfCrossfadeSeconds (0.1 s); the new
+renderers are created on the calling thread. Two models usually have different
+latencies; during the crossfade they are time-aligned (so they do not comb), and
+the scene's latency - the unspatialised share included - moves between them
+within a short window without a jump. In the AmbisonicHeadphones mode the
+decoder's renderers are swapped with a brief fade down and up; in the Speakers
+mode the model is kept but not used. Measured HRTFs come from the
+CodeBrix.Audio.Sofa add-on - see MEASURED HRTFS.
+A MODEL OF YOUR OWN derives from HrtfModel (Name; CreateRenderer(
+HrtfRendererSetup) - called on a control thread, may allocate; the model must
+be immutable once shared) and HrtfRenderer, one per source (LatencyFrames,
+constant for its life; Process(input, in HrtfRenderParameters target, left,
+right) on the audio thread, which ADDS to left and right, reaches the target
+by the END of the call, and never allocates, locks or throws; Reset(), also
+allocation-free). HrtfRenderParameters is a unit Direction in HEAD
+coordinates (+X right, +Y up, -Z ahead) and a Distance in metres. Its
+AzimuthDegrees counts CLOCKWISE seen from above (+90 = right); SOFA files and
+many measured sets count counter-clockwise (+90 = left), so negate it to
+compare.
+
+ROOMS. Put the scene in an acoustic location with SpatialSceneOptions.Location
+or scene.Location (see ACOUSTIC LOCATIONS), or one emitter alone with
+emitter.Location - a sound in the next room, heard through a door;
+AcousticLocation.None makes an emitter dry whatever the scene's location. Each
+location in use has ONE shared reverb, fed by the emitters' ReverbSend (0 keeps
+an emitter out of the room), so its cost does not grow with the number of
+emitters; its tail is decorrelated stereo - or, in the Speakers mode, one
+decorrelated channel per speaker, scaled to the same total energy. Each emitter adds its own early
+reflections, computed from its position and the listener's in the location's
+box room; SpatialSceneOptions.LocationOrigin is the world point the room's
+listening position sits at (the origin by default, so a listener at the origin
+stands near the middle of the room). The reverb send does NOT fall with
+distance while the direct sound does, so a distant emitter sounds further into
+the room - except in a location with a BARRIER (a sound heard from inside
+something - see ACOUSTIC LOCATIONS), where the source is outside the space, the
+barrier muffles the direct sound and the send alike, and the distance law
+scales both. Changing location crossfades over
+SpatialSceneOptions.LocationCrossfadeSeconds (1 s): both reverbs sound during
+the fade and the old tail rings on - walking out of a room into a cave. QUICK
+SUCCESSIVE CHANGES ARE CLICK-FREE TOO: a change made while an earlier crossfade
+is still running fades whatever is audible out from the level it had reached,
+and going back to a location that is still fading out turns it round where it
+is. Each emitter feeds at most three locations at once (the newest and those
+still fading out); when all three are busy, the quietest one still fading goes
+out within 20 ms and the new change waits for its slot. A location's reverb is
+built on the calling thread the first time the scene uses it. The scene's SpeedOfSound is fixed when it is created, so for under water
+pass the location's suggestion:
+
+    var options = new SpatialSceneOptions
+    {
+        Location = AcousticLocations.Underwater,
+        SpeedOfSound = AcousticLocations.Underwater.SpeedOfSound,
+    };
+
+THREADING - THE RULES FOR CALLERS.
+  - scene.Read runs on the audio thread: in steady state it takes no lock and
+    allocates nothing.
+  - EVERYTHING ELSE - adding and removing emitters, moving the listener and the
+    emitters, gains, pausing, occlusion, models, motions, locations - is safe
+    from any control thread while the scene plays. Changes are handed over
+    whole at the start of the next sub-block and glide in, so nothing tears or
+    clicks, and the audio thread never waits for them.
+  - Some changes do their work ON THE CALLING THREAD: AddEmitter allocates the
+    emitter's buffers; the first DopplerEnabled = true allocates its delay line;
+    setting Hrtf creates a renderer for every emitter (and a measured model's
+    first use at a rate prepares it); setting a Location builds its reverb (and
+    prepares a convolution response). Do those at load time, or off the UI
+    thread when they could be felt.
+  - YOUR callbacks - distance, air and directivity functions, custom motions,
+    a custom HrtfRenderer - run on the AUDIO thread. VolumetricOcclusion's ray
+    test runs on whatever thread calls Estimate, which must not be the audio
+    thread.
+
+SCENE OPTIONS (SpatialSceneOptions; validated and copied when the scene is
+created, so later changes do nothing): SubBlockFrames (32; 1 to 1024), Hrtf,
+DistanceModel, AirAbsorption, LowCrossoverHz (500), HighCrossoverHz (4000),
+GainSmoothingSeconds (0.008), OcclusionSmoothingSeconds (0.05),
+SpatialBlendSmoothingSeconds (0.05), HrtfCrossfadeSeconds (0.1),
+PauseFadeSeconds (0.01), SpeedOfSound (343) and the Doppler settings above,
+Location, LocationCrossfadeSeconds (1), LocationOrigin, OutputMode
+(SpatialOutputMode.Headphones by default), SpeakerLayout (null =
+SpeakerLayout.Stereo), LfeLevel (0; 0 to 4), LfeCrossoverHz (120; 20 to 500)
+and AmbisonicOrder (3; 1 to 3) - see OUTPUT MODES.
+
+OUTPUT MODES (SpatialSceneOptions.OutputMode; fixed when the scene is created):
+
+  SpatialOutputMode.Headphones (the default)
+      binaural stereo: every emitter through its own renderer of the scene's
+      head model - the most precise placement.
+  SpatialOutputMode.Speakers
+      every emitter PANNED onto SpatialSceneOptions.SpeakerLayout (stereo,
+      quad, 5.1, 7.1, a height layout such as 7.1.4, or one of your own) by
+      the library's 3D vector-base amplitude panner, in the listener's frame;
+      unspatialised sound comes from straight ahead. The scene then outputs
+      THE LAYOUT'S CHANNEL COUNT, IN THE LAYOUT'S CHANNEL ORDER
+      (scene.WaveFormat.Channels, scene.SpeakerLayout). LFE channels never
+      receive panned sound; they stay silent unless LfeLevel sends every
+      emitter to them, low-passed at LfeCrossoverHz. The speakers sit in the
+      LISTENER'S frame: the front speakers are where the listener faces, so
+      turning the listener (a game camera, say) turns the world across the
+      speakers - as a seated audience facing the screen expects.
+  SpatialOutputMode.AmbisonicHeadphones
+      binaural stereo through an Ambisonic bus: every emitter is ENCODED into
+      one sound field of AmbisonicOrder, and the field is decoded to the ears
+      once per sub-block through a fixed set of virtual loudspeakers (8, 12 or
+      32 for orders 1, 2, 3) rendered by the head model. The head-related cost
+      is the decoder's, WHATEVER THE NUMBER OF EMITTERS - the cheap choice for
+      many sounds - at the price of a slightly blurred image.
+
+    var scene = new SpatialScene(48000, new SpatialSceneOptions
+    {
+        OutputMode = SpatialOutputMode.Speakers,
+        SpeakerLayout = SpeakerLayout.Surround714,     // CodeBrix.Audio.Engine.Components
+        LfeLevel = 0.5f,
+    });
+    // scene.WaveFormat.Channels == 12, in the 7.1.4 channel order
+
+THE SHARED OUTPUT IS MONO OR STEREO, so scene.Play() is for the headphone modes
+(and a stereo layout). To play a speaker scene LIVE, open a playback device of
+the bundled engine with the layout's channel count and read the scene into it:
+
+    using CodeBrix.Audio.Engine.Abstracts;         // AudioEngine, SoundComponent
+    using CodeBrix.Audio.Engine.Backends.MiniAudio;
+    using CodeBrix.Audio.Engine.Enums;             // SampleFormat
+    using CodeBrix.Audio.Engine.Structs;           // AudioFormat
+    using CodeBrix.Audio.Wave;                     // ISampleProvider
+
+    var format = new AudioFormat
+    {
+        Format = SampleFormat.F32,
+        Channels = scene.WaveFormat.Channels,
+        Layout = AudioFormat.GetLayoutFromChannels(scene.WaveFormat.Channels),
+        SampleRate = scene.SampleRate,
+    };
+    using var engine = new MiniAudioEngine();
+    using var device = engine.InitializePlaybackDevice(null, format);   // null: default device
+    device.MasterMixer.AddComponent(new SceneComponent(engine, format, scene));
+    device.Start();
+
+    sealed class SceneComponent(AudioEngine engine, AudioFormat format, ISampleProvider source)
+        : SoundComponent(engine, format)
+    {
+        public override string Name { get; set; } = "Spatial scene";
+
+        protected override void GenerateAudio(Span<float> buffer, int channels)
+        {
+            int read = source.Read(buffer);
+            buffer.Slice(read).Clear();
+        }
+    }
+
+(Choose the device with engine.UpdateAudioDevicesInfo() and engine.PlaybackDevices
+- see CHOOSING A DEVICE.) Offline, write the scene's frames to a WAV file with
+WaveFileWriter and a new WaveFormatExtensible(rate, 32, channels, channelMask)
+(32 bits = IEEE float). Pass the mask of the layout's speakers - quad 0x33,
+5.1 0x3F, 7.1 0x63F, 5.1.4 0x2D03F, 7.1.4 0x2D63F: the default mask simply sets
+the first N bits, which is right for stereo and 5.1 only. To hear a speaker scene on HEADPHONES, put it through a
+VirtualSurroundSampleProvider (see SURROUND TO HEADPHONES).
+
+
+SPEAKER LAYOUTS AND 3D PANNING
+==============================
+Three types in CodeBrix.Audio.Engine.Components (an Engine namespace, in this
+same package) describe loudspeakers for every speaker feature of the library -
+a spatial scene's Speakers mode, the Ambisonic speaker decoder, surround to
+headphones and the Engine's SurroundPlayer:
+
+  SpeakerDirection   one speaker: Label, AzimuthDegrees, ElevationDegrees,
+                     IsLfe, and Direction (a unit vector, +X right, +Y up,
+                     -Z forward). new SpeakerDirection("Ltf", -45f, 45f);
+                     SpeakerDirection.Lfe() for a subwoofer channel.
+  SpeakerLayout      the speakers of an output IN CHANNEL ORDER; immutable.
+                     Name, Speakers, ChannelCount, LfeCount, HasHeight.
+  SpeakerPanner      3D vector-base amplitude panning over a layout:
+                     ComputeGains(direction, gains) - one gain per channel,
+                     power-normalised, no allocation, thread-safe.
+
+ANGLES COUNT CLOCKWISE: azimuth 0 is straight ahead, +90 RIGHT, -90 left, 180
+behind; elevation is up from the horizontal (+90 straight up). Broadcast
+standards and many mixing tools count azimuth the other way (positive to the
+LEFT) - negate their angles to use them here.
+
+THE STANDARD LAYOUTS, in the WAVE (WAVEFORMATEXTENSIBLE speaker-mask) channel
+order multichannel WAV files and most sound devices use:
+
+  SpeakerLayout.Mono         C (0)
+  SpeakerLayout.Stereo       L (-30), R (+30)
+  SpeakerLayout.Quad         FL (-45), FR (+45), BL (-135), BR (+135)
+  SpeakerLayout.Surround51   L (-30), R (+30), C (0), LFE, Ls (-110), Rs (+110)
+  SpeakerLayout.Surround71   L (-30), R (+30), C (0), LFE, Lb (-150), Rb (+150),
+                             Ls (-90), Rs (+90)
+  SpeakerLayout.Surround512  5.1, then Ltm (-90, up 45), Rtm (+90, up 45)
+  SpeakerLayout.Surround514  5.1, then Ltf (-45, up 45), Rtf (+45, up 45),
+                             Ltb (-135, up 45), Rtb (+135, up 45)
+  SpeakerLayout.Surround714  7.1, then the same four top speakers
+
+SpeakerLayout.ForChannelCount(n) gives the standard layout for 1, 2, 4, 6, 8,
+10 or 12 channels (null otherwise; 5.1.2 also has 8 channels - ask for it by
+name). Any other arrangement: new SpeakerLayout("My room", new
+SpeakerDirection("L", -25f), new SpeakerDirection("R", 25f), ...) - 1 to 32
+speakers, in the channel order of your output.
+
+THE PANNER. A direction inside the triangle of three speakers is made from
+those three (a pair on a horizontal ring); gains are power-normalised so the
+loudness does not change as a sound moves, and a direction exactly at a speaker
+gets that speaker alone. A height layout with nothing below is completed with
+imaginary speakers whose share passes on to the real ones, so a sound below a
+5.1.4 layout comes from its horizontal ring. A layout WITHOUT height (stereo,
+quad, 5.1, 7.1) pans by azimuth and turns elevation into spread: a sound
+straight above comes equally from every speaker. Behind a stereo pair, a sound
+moves smoothly from one speaker to the other. LFE CHANNELS NEVER RECEIVE
+PANNED SOUND (their gain is always zero); what feeds the subwoofer is your
+choice (a scene's LfeLevel, for instance). One panner instance may be shared by
+any number of threads.
+
+THE ENGINE'S SurroundPlayer CAN PAN IN 3D - OPT-IN. Its virtual speakers
+(SpeakerConfig / SurroundConfig) are normally panned onto the output with its
+original 2D methods. Set OutputSpeakerLayout to the layout of the OUTPUT
+speakers and, with Panning = PanningMethod.Vbap and an output of exactly that
+layout's channel count, each virtual speaker is panned with the 3D panner
+instead:
+
+    surround.OutputSpeakerLayout = SpeakerLayout.Surround714;   // null: 2D, as before
+
+Virtual speaker positions come from SurroundConfiguration.SpeakerPositions3D
+when it is set (same length as SpeakerPositions; +X right, +Y up, -Z forward),
+otherwise from the 2D positions lifted onto the horizontal plane. The
+configuration's LFE channel goes to the layout's LFE channel(s). Left at null,
+the player is exactly what it always was. Two old faults are fixed whether or
+not you opt in: with ONE output channel, a mono or stereo source could pick up
+stale data from a pooled buffer, and EqualPower panning produced NaN samples
+for the 5.1 and 7.1 configurations and for mono, 5-, 6- and 8-channel outputs.
+
+REFERENCING THESE TYPES. Through the NuGet packages, CodeBrix.Audio.Engine.dll
+comes with Core and SpeakerLayout is simply there. A project that references
+the CodeBrix.Audio SOURCE project instead needs its own reference to the
+CodeBrix.Audio.Engine project to NAME SpeakerLayout (Core references the
+Engine privately).
+
+
+AMBISONICS
+==========
+CodeBrix.Audio.Spatial.Ambisonics plays and makes AMBISONIC SOUND FIELDS -
+the format of 360-degree video soundtracks and many virtual-reality recordings:
+a whole sphere of sound in 4, 9 or 16 channels (orders 1, 2, 3) that can be
+turned with the listener's head and decoded to headphones or to any speaker
+layout.
+
+THE CONVENTION IS AmbiX: ACN channel order, SN3D normalisation. ACN channel
+n*n + n + m holds the spherical harmonic of degree n and index m (W, Y, Z, X,
+then the second- and third-order components); a source of amplitude 1 puts 1
+in W. AmbiX's AXES ARE NOT THE LIBRARY'S: AmbiX uses +X FRONT, +Y LEFT, +Z UP
+(azimuth counter-clockwise), the library +X RIGHT, +Y UP, -Z FORWARD. Every
+public member that takes a Vector3 direction or a Quaternion takes it in the
+LIBRARY frame and converts inside; only the channel data is in AmbiX's frame.
+AmbiX.ToAmbisonicFrame / FromAmbisonicFrame convert a direction yourself. A
+FuMa (B-format, WXYZ, maxN) file must be converted to AmbiX first.
+
+PLAY A SOUND-FIELD FILE, rotated by the head, on headphones:
+
+    using CodeBrix.Audio.Spatial.Ambisonics;
+
+    using var field = AmbisonicPlayback.Open("forest-ambix.wav");   // 4, 9 or 16 ch
+    field.ListenerOrientation = headOrientation;    // head to world; as often as it moves
+    // field is an ISampleProvider: stereo at the file's rate - play it, mix it,
+    // or write it to a file
+
+  AmbisonicPlayback.Open reads any 4-, 9- or 16-channel file the library can read
+  (WAV, FLAC, Ogg Vorbis, MP3, Opus with the Opus add-on); new
+  AmbisonicPlayback(source, options) takes any such ISampleProvider. There is NO
+  AAC DECODER in the library: a 360-degree video's AAC soundtrack must be decoded
+  by whatever plays the video and handed in as PCM. AmbisonicPlaybackOptions:
+    Speakers (null)     null decodes to HEADPHONES; a SpeakerLayout decodes to
+                        those speakers (the output has its channels).
+    Hrtf (null)         the head model for headphones (null = the analytic head;
+                        a SofaHrtf works). Changeable while it plays (a brief
+                        fade down and up).
+    Weighting           AmbisonicDecoderWeighting.MaxRE (the default: tightest
+                        image, smallest side lobes) or Basic.
+    Anchor              AmbisonicFieldAnchor.World (the default: the field stays
+                        put in the world while the head turns - what 360 video
+                        and VR want) or Head (front is always where the face
+                        points; ListenerOrientation is ignored).
+    SubBlockFrames (32) how often the rotation is recomputed (glided per sample).
+  Gain glides; every property is safe to set from any thread; nothing on the
+  audio path allocates. Read ends after the source ends and the decoder's tail
+  has played. Dispose closes a file Open opened. Headphone decoding goes through
+  a virtual speaker layout that is a spherical design for the order (8, 12 or
+  32 speakers), each rendered through the head model.
+
+ENCODE a mono source into a field, from a direction that may move:
+
+    var encoder = new AmbisonicEncoder(source, order: 3);   // 16-channel provider
+    encoder.Direction = new Vector3(1f, 0f, -1f);           // library frame; glides
+    encoder.Gain = 0.8f;
+
+  (Vector3 is System.Numerics.) To mix several encoded sources, sum their
+  channels; a spatial scene's AmbisonicHeadphones mode does all of this for you,
+  per emitter.
+
+LOWER LEVEL:
+  AmbiX.Encode(direction, order, coefficients)    the SN3D coefficients of a
+                                                  unit source in a direction
+  AmbiX.ChannelCount(order), OrderForChannelCount(channels), AcnChannel(n, m)
+  AmbisonicRotation.ComputeMatrix(rotation, order, matrix)   the full rotation
+      matrix ((N+1)^2 x (N+1)^2, row-major): applied to a field it moves every
+      source by the rotation. To keep a WORLD-fixed field steady for a head with
+      orientation q, rotate by Quaternion.Conjugate(q) - AmbisonicPlayback does.
+  new AmbisonicSpeakerDecoder(order, layout, weighting = MaxRE)
+      decoder.Decode(field, speakers, frames) - interleaved in and out, no
+      allocation, thread-safe. Copes with irregular and height layouts (no holes,
+      no level jumps); LFE channels get nothing.
+
+
+SURROUND TO HEADPHONES
+======================
+VirtualSurroundSampleProvider (CodeBrix.Audio.Spatial) plays a MULTICHANNEL BED -
+quad, 5.1, 7.1, a height layout such as 7.1.4, or any SpeakerLayout - on
+headphones: each channel becomes a VIRTUAL LOUDSPEAKER at its layout's angle,
+rendered through the head model (the analytic head or a SofaHrtf), into
+binaural stereo at the source's rate.
+
+    using var bed = new AudioFileReader("movie-5.1.wav");      // 6 channels
+    var phones = new VirtualSurroundSampleProvider(bed);      // layout from the count
+    // phones: an ISampleProvider, stereo - play it, mix it, write it
+
+VirtualSurroundOptions:
+  Layout (null)          the bed's layout, IN ITS CHANNEL ORDER; null picks
+                         SpeakerLayout.ForChannelCount(channels) (2, 4, 6, 8,
+                         10, 12). Give it for 5.1.2 or a layout of your own; a
+                         channel count with no standard layout throws.
+  Hrtf (null)            null = AnalyticHeadModel.Default.
+  LfeGain (0.7071)       the LFE channel(s) reach EACH ear unplaced at this gain
+                         (-3 dB; 0 drops it), delayed to stay lined up.
+  SpeakerDistance (2)    metres from the centre of the head.
+  SubBlockFrames (32)    how often the head orientation is picked up.
+HEAD TRACKING is optional: set phones.ListenerOrientation (head to world, library
+frame) from a tracker and the virtual speakers stay where they are in the room;
+leave it at identity and they stay fixed to the head, like ordinary headphone
+listening. phones.Hrtf can be changed while it plays (a brief fade down and up).
+A bed whose channels are each near full scale can add up past full scale at the
+ears; leave headroom or measure the fold-down's peak. A spatial scene in the
+Speakers mode is such a bed: put the scene through this provider to hear it on
+headphones.
+
+
+MEASURED HRTFS
+==============
+The analytic head is a good default and needs no data. For MEASURED ears -
+usually a clearer sense of front and back, above and below, and of sounds
+outside the head - add the CodeBrix.Audio.Sofa.MitLicenseForever package:
+SofaHrtf.Load("subject.sofa") returns an HrtfModel to set as
+SpatialSceneOptions.Hrtf or scene.Hrtf. It reads SOFA (AES69) files of the
+SimpleFreeFieldHRIR convention with its own managed reader, prepares them for
+the scene's rate, interpolates between the measured directions, and normalises
+loudness so that switching models does not jump in level. Because it plugs into
+the same seam, a SofaHrtf works EVERYWHERE a head model is taken: a scene in
+either headphone mode, AmbisonicPlaybackOptions.Hrtf / AmbisonicPlayback.Hrtf,
+and VirtualSurroundOptions.Hrtf / VirtualSurroundSampleProvider.Hrtf. NO
+MEASURED DATA SHIPS IN ANY PACKAGE: you supply the files, and you must check
+each file's licence before using or shipping it. Its guide:
+https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.Sofa/AGENT-README.txt
+
 
 CORE API REFERENCE
 ==================
@@ -1259,7 +2475,11 @@ Reading audio (WAV, MP3, Ogg Vorbis, FLAC):
                             samples.
 
 Writing audio:
-  - WaveFileWriter        : writes PCM/IEEE-float samples to a .wav file.
+  - WaveFileWriter        : writes PCM/IEEE-float samples to a .wav file -
+                            multichannel too, through a WaveFormatExtensible
+                            (32-bit EXTENSIBLE files hold IEEE float or 32-bit
+                            PCM by their sub-format; float ones used to come out
+                            silent and are now written correctly).
   - AudioFileWriterRegistry : writing BY FILE NAME, the mirror of
                             AudioFileReaderRegistry. Register / Supports /
                             SupportedExtensions / Resolve / Create. .wav
@@ -1375,6 +2595,9 @@ CONFIGURING AND OBSERVING THE ACTUAL SHARED OUTPUT
       Supplies backend-specific device options for the selected shared format.
       Return null (or register null) for backend defaults. Return fresh options
       for each start and do not mutate them after handing them to the backend.
+    UsePlaybackDeviceSelector(Func<IReadOnlyList<DeviceInfo>, DeviceInfo?>)
+      Chooses the playback device from the freshly enumerated list; return
+      null for the system default. See "CHOOSING A DEVICE" above.
     UseOutputObserver(Func<AudioEngine, AudioPlaybackDevice, IDisposable>)
       Runs for each shared engine/device pair BEFORE Start. Subscribe to backend
       events here and return an IDisposable that detaches those subscriptions.
@@ -2055,8 +3278,10 @@ CodeBrix.Audio.Synth.DecentSampler itself:
                             values, touching no file.
 
 DSP / analysis primitives (CodeBrix.Audio.Dsp):
-  - FastFourierTransform, Complex   : forward/inverse FFT.
-  - BiQuadFilter                    : low/high/band-pass, peaking, shelving.
+  - FastFourierTransform, Complex   : forward/inverse FFT, accurate to single
+                                      precision at every power-of-two size
+                                      (FftProcessor runs on the same transform).
+  - BiQuadFilter                   : low/high/band-pass, peaking, shelving.
   - EnvelopeFollower                : amplitude envelope tracking.
   - VoiceActivityDetector           : energy-based activity detection.
 
@@ -2088,6 +3313,11 @@ SHAPED plumbing types, and they behave the way their NAudio counterparts do):
   - MonoToStereoSampleProvider / StereoToMonoSampleProvider : channel count.
   - SilenceProvider          a source of silence.
   - SignalGenerator          sine/square/saw/noise/sweep test tones.
+  - SamplePlaybackPool / SamplePlayback   one loaded recording played at a
+                             rate of its own per play - see "VARIABLE-RATE
+                             SAMPLE PLAYBACK".
+  - AcousticLocationSampleProvider   any source, as if in a place - see
+                             "ACOUSTIC LOCATIONS".
   - WaveChannel32            a WaveStream promoted to 32-bit float with volume
                              and panning.
   - RawSourceWaveStream      wrap headerless PCM (a byte[] or Stream) plus a
@@ -4840,6 +6070,72 @@ COMMON PITFALLS TO AVOID
   - A Decent Sampler instrument's Problems list can GAIN lines after loading - a
     streaming underrun, a sample decoded on first use. Read the property; do not
     cache the list you got at load time.
+  - AlgorithmicReverbModifier.ScaleToSampleRate IS OFF BY DEFAULT, and with it
+    off the reverb's room changes size with the sample rate. Set it to true in
+    every new use - see the section of that name.
+  - A spatial emitter given as an ISampleProvider must run at the SCENE'S rate;
+    another rate throws ArgumentException. Load a recording as a SampleBuffer
+    and use AddEmitter(SampleBuffer, ...), which plays it at the right pitch at
+    any rate.
+  - AN EMITTER WHOSE SOURCE ENDS LEAVES THE SCENE: RemoveWhenSourceEnds is true
+    by default. Loop the playback (SamplePlaybackOptions.Loop) or set it false
+    to keep a one-shot emitter for re-use.
+  - -Z IS FORWARD AND POSITIVE YAW TURNS LEFT. The listener faces -Z;
+    Listener.SetYawPitch(90) turns the head to face -X, the listener's left.
+    HrtfRenderParameters.AzimuthDegrees counts clockwise (+90 = right), the
+    opposite of SOFA files.
+  - DOPPLER IS OFF unless DopplerEnabled is set, per emitter - on purpose, so a
+    tracked head's jitter does not wobble every pitch.
+  - Model callbacks (DistanceModel / AirAbsorptionModel / DirectivityModel
+    FromFunction), custom SpatialMotion.Evaluate and custom HRTF renderers run
+    on the AUDIO thread. VolumetricOcclusion.Estimate must NOT: it calls your
+    ray test, which may take any time.
+  - A derived location KEEPS ITS SOURCE'S NAME unless you give it a new one -
+    AcousticLocations.Cathedral.WithDecayScale(bands) is still called
+    "Cathedral", and registering it throws because built-in names are
+    protected. Pass a name to every With... call whose result you register.
+  - A project that saved a location of your own BY NAME loads it only if the
+    application registered it again before LoadProjectAsync; and a convolution
+    location's impulse response is never saved in a project.
+  - A heard-from-inside location (one with a Barrier) is for a sound made
+    OUTSIDE the listener's space. For a sound inside the car or in the water
+    with the listener use CarInterior / Underwater, not InsideClosedCar /
+    HeadUnderWater. None of these places adds a sound of its own (no
+    heartbeat in InWomb, no engine in AircraftCabin) - play those yourself.
+  - A barrier filters an emitter's spatialised sound only: with SpatialBlend
+    below 1 the unspatialised share passes unmuffled.
+  - A recorded impulse response usually starts with the direct sound. In a
+    spatial scene, which renders the direct sound itself, trim it with
+    AcousticImpulseResponse.TrimStart or the scene hears it twice.
+  - A SamplePlaybackPool NEVER ends (it plays silence); a SamplePlayback does.
+    Do not wait for a pool's Read to return 0. A pool at MaxVoices DROPS new
+    plays (an invalid handle, counted in DroppedPlayCount) rather than cutting
+    old ones off.
+  - SPEAKER ANGLES COUNT CLOCKWISE (+90 = right) - the opposite of broadcast
+    standards and many mixing tools; negate their azimuths. And AmbiX's axes
+    are +X front, +Y left, +Z up, NOT the library's +X right, +Y up, -Z
+    forward - but you only meet that in raw channel data: every Vector3 and
+    Quaternion the Ambisonics API takes is in the library frame.
+  - THE SHARED OUTPUT IS MONO OR STEREO. A scene in the Speakers mode (or an
+    AmbisonicPlayback decoding to speakers) has more channels: play it through
+    an engine playback device opened with that many channels (see OUTPUT MODES
+    under SPATIAL (3D) SOUND), write it to a file, or fold it to headphones
+    with VirtualSurroundSampleProvider.
+  - A speaker layout's channel order is the WAVE order (L, R, C, LFE, then
+    backs/sides, then tops). A device or file in another order needs a layout
+    of your own, built in its order.
+  - LFE channels never receive panned sound. In a speaker scene they are silent
+    until SpatialSceneOptions.LfeLevel sends to them.
+  - No AAC. Ambisonic and surround playback take PCM: decode a video's AAC
+    soundtrack with whatever plays the video and hand the samples in.
+  - Perspective correction is for FLAT-SCREEN cameras. In VR the camera is the
+    head; leave Listener.PerspectiveCorrection null.
+  - Naming SpeakerLayout from a project that references the CodeBrix.Audio
+    SOURCE project needs a reference to the CodeBrix.Audio.Engine project too;
+    the NuGet packages need nothing extra.
+  - To reproduce a varied render exactly, Reset() the PlaybackVariation (or
+    make a new one with the same seed) and start the same plays in the same
+    order: each play draws the next values of one seeded sequence.
   - Threading: a single reader/stream instance is not thread-safe; give each
     thread its own reader.
   - UI threads and the Engine's synchronous APIs: a few Engine entry points are
@@ -4895,10 +6191,29 @@ WHAT THIS PACKAGE DOES NOT DO
   - No streaming from a URL. Readers take a file name or a Stream; fetching
     over the network is your code's job, and the result is a Stream you hand in.
 
-  - No audio effects, mixing or multi-track editing in the CodeBrix.Audio
-    assembly. The bundled CodeBrix.Audio.Engine has effects, an editing/mixing
-    layer and a Recorder; CodeBrix.Audio itself is files, formats, DSP
-    primitives and playback facades.
+  - Few audio effects, and no multi-track editing, in the CodeBrix.Audio
+    assembly. Besides the synthesizers' Reverb and Chorus it carries the
+    acoustic-location effect and the spatial scene; the bundled
+    CodeBrix.Audio.Engine has the general effects, an editing/mixing layer and
+    a Recorder. CodeBrix.Audio itself is files, formats, DSP primitives,
+    playback facades, the sample player and spatial sound.
+
+  - No scene GEOMETRY. A spatial scene knows positions, not walls: occlusion
+    comes from your own ray tests (VolumetricOcclusion helps), and a location's
+    early reflections come from a box room, not from the shape of your level.
+    There are no reflections or reverb computed from geometry, no baked
+    acoustics and no sound paths around corners or through doorways.
+
+  - No measured HRTF data. The analytic head model is built in; measured sets
+    come through the CodeBrix.Audio.Sofa add-on, from files you supply.
+
+  - No AAC decoding, and no Ambisonic format but AmbiX. Ambisonic and surround
+    playback take PCM the library can read (or any ISampleProvider); a FuMa
+    field must be converted to AmbiX first. Orders 1 to 3 only.
+
+  - No multichannel shared output. SharedAudioOutput (and so WaveOutEvent,
+    scene.Play()) is mono or stereo; more channels go through an engine device
+    of your own.
 
   - No capture or recording surface in CodeBrix.Audio. Recording lives in the
     Engine (Recorder over an AudioCaptureDevice) - see the ENGINE and CAPTURE DEVICES sections.
@@ -5149,6 +6464,34 @@ file that exercises it.
                                        Engine/DecentSamplerConsumerSurfaceTests.cs
                                        are the ones that read like a consumer.
 
+  SAMPLE PLAYER, SPATIAL SOUND AND ACOUSTIC LOCATIONS
+    Wave/SampleProviders/SampleBufferTests.cs, SamplePlaybackTests.cs,
+    SamplePlaybackPoolTests.cs, PlaybackVariationTests.cs, PitchRatioTests.cs
+                                       the variable-rate player: exact copies
+                                       at rate 1, transposition, shared buffers,
+                                       seeded variation, loops and fades.
+    Spatial/SpatialSceneTests.cs, Spatial/SpatialEmitterTests.cs
+                                       the scene and its emitters: direction,
+                                       distance, Doppler, occlusion, blend,
+                                       adding and removing while it plays.
+    Spatial/Motion/, Spatial/Models/, Spatial/Hrtf/,
+    Spatial/VolumetricOcclusionTests.cs
+                                       each motion, model and the analytic head
+                                       against its formula.
+    Spatial/SpatialSceneSpeakerTests.cs, Spatial/SpatialSceneAmbisonicTests.cs,
+    Spatial/PerspectiveCorrectionTests.cs
+                                       the speaker and Ambisonic-bus output
+                                       modes, and perspective correction.
+    Spatial/Ambisonics/, Spatial/VirtualSurroundSampleProviderTests.cs
+                                       AmbiX conventions pinned with known
+                                       values, encode/rotate/decode, sound-field
+                                       playback, and surround to headphones.
+    Spatial/SpatialSceneLocationTests.cs,
+    Wave/SampleProviders/AcousticLocationSampleProviderTests.cs,
+    Wave/SampleProviders/ImpulseResponseFileTests.cs
+                                       acoustic locations in a scene and as a
+                                       plain effect, and loading a response.
+
   DSP
     Dsp/FastFourierTransformTests.cs, Dsp/FftProcessorTests.cs,
     Dsp/BiQuadFilterTests.cs, Dsp/BiQuadFilterValidationTests.cs,
@@ -5190,6 +6533,16 @@ opening a device:
         how each backend's OS device id reads, and (opt-in, behind
         CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS) a real recording from every
         capture device with its id and timestamp figures.
+    Acoustics/
+        acoustic locations, the registry and its protected names, rooms and
+        their decay maths, barriers (AcousticBarrierTests), and the location
+        reverb's stages.
+    AlgorithmicReverbModifierTests.cs, CompositionProjectManagerTests.cs
+        ScaleToSampleRate, the modifier's tail and pre-delay, a Location on
+        the modifier, and effect settings surviving a project save and load.
+    SpeakerPannerTests.cs, SurroundPlayer3DTests.cs
+        the 3D panner over every standard layout, and SurroundPlayer's opt-in
+        3D panning.
 
 A test that opens a real audio device and MAKES SOUND is opt-in behind an
 environment variable - CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS for the main suite and
@@ -5360,6 +6713,60 @@ QUICK REFERENCE CARD
   know when captured audio was sampled    captureDevice.OnAudioCaptured
                                             (AudioCaptureTimestamp, Stopwatch
                                             ticks) / .LastCaptureTimestamp
+  play one recording many times, each     SampleBuffer.FromFile(path)
+    at its own pitch                      new SamplePlaybackPool(48000, 2)
+                                          pool.Play(buffer, options)
+  vary pitch/level/start per play         options.Variation =
+                                            new PlaybackVariation(seed)
+  transpose by an interval                PitchRatio.FromSemitones(-2, 15)
+  circle a sound round the listener       scene.AddEmitter(source, new
+                                            SpatialEmitterOptions { Motion =
+                                            OrbitMotion.AroundListener(2f, 4f) })
+  hear a scene on headphones              SpatialScene.CreateForSharedOutput()
+                                          scene.Play()
+  render a scene offline                  new SpatialScene(48000); scene.Read(buf)
+  turn the listener's head                scene.Listener.SetYawPitch(yaw, pitch)
+                                          scene.Listener.SetPose(pos, rotation)
+  Doppler on a moving sound               emitter.DopplerEnabled = true
+  a wall between listener and a sound     emitter.Occlusion = 1f;
+                                          emitter.Transmission = new
+                                            ThreeBandGains(0.3f, 0.08f, 0.02f)
+  a sound that points somewhere           emitter.Directivity =
+                                            PolarDirectivity.Cardioid
+  play a sound as if in a cathedral       new AcousticLocationSampleProvider(
+                                              source, AcousticLocations.Cathedral)
+  put a whole scene in a place            scene.Location = AcousticLocations.LargeCave
+  name a place of your own                AcousticLocationRegistry.Register(
+                                              AcousticLocation.FromRoom(name, room))
+  hear a sound through a wall / from      scene.Location =
+    inside a car, a tent, a helmet...       AcousticLocations.NextRoomThroughWall
+                                          (AcousticLocations.HeardFromInside)
+  make a place heard from inside          location.WithBarrier(new AcousticBarrier(
+                                            400f, AcousticBarrierSlope
+                                            .DecibelsPerOctave12, 12f), "Name")
+  convolve with a recorded room           AcousticLocation.FromImpulseResponse(
+                                              name, ImpulseResponseFile.Load(path))
+  use the Engine's reverb modifier        new AlgorithmicReverbModifier(format)
+                                              { ScaleToSampleRate = true }
+  measured HRTFs                          SofaHrtf.Load(path)  // the Sofa add-on
+                                          scene.Hrtf = hrtf
+  render a scene for loudspeakers         new SpatialSceneOptions { OutputMode =
+                                            SpatialOutputMode.Speakers,
+                                            SpeakerLayout = SpeakerLayout.Surround51 }
+  many sounds on headphones, cheaply      OutputMode =
+                                            SpatialOutputMode.AmbisonicHeadphones
+  pan a direction onto speakers           new SpeakerPanner(layout)
+                                            .ComputeGains(direction, gains)
+  play an AmbiX file, head-tracked        AmbisonicPlayback.Open(path)
+                                          field.ListenerOrientation = q
+  decode AmbiX to a speaker layout        new AmbisonicPlaybackOptions {
+                                            Speakers = SpeakerLayout.Surround714 }
+  encode a mono sound into AmbiX          new AmbisonicEncoder(source, 3)
+  hear a 5.1 / 7.1 bed on headphones      new VirtualSurroundSampleProvider(bed)
+  correct directions for a flat screen    scene.Listener.PerspectiveCorrection =
+                                            new PerspectiveCorrection(90f)
+  3D panning in the Engine's              surround.OutputSpeakerLayout =
+    SurroundPlayer                          SpeakerLayout.Surround714
 
   SIGNATURES YOU WILL REACH FOR
     new AudioFileReader(string fileName)            // 32-bit float, any of the
@@ -5516,6 +6923,99 @@ QUICK REFERENCE CARD
     new Chorus(int sampleRate, double delay, double depth, double frequency)
     chorus.Process(float[] inputLeft, float[] inputRight,
                    float[] outputLeft, float[] outputRight)      // also Mute()
+    new AlgorithmicReverbModifier(AudioFormat format)   // Engine.Modifiers
+    modifier.ScaleToSampleRate = true                   // ALWAYS in new code
+    modifier.Location = AcousticLocations.Church        // null: its own tank
+    SampleBuffer.FromFile(string fileName)              // also FromStream,
+                                                        //   FromSamples,
+                                                        //   FromSampleProvider
+    new SamplePlaybackPool(int sampleRate, int channels = 2, int maxVoices = 256)
+    pool.Play(SampleBuffer buffer, SamplePlaybackOptions options = null)
+    pool.StopAll(double fadeSeconds = 0.01) / .ActiveCount / .DroppedPlayCount
+    handle.SetRate(double rate) / .SetGain(float gain) / .Stop(double fadeSeconds)
+    new SamplePlayback(SampleBuffer buffer, int outputSampleRate,
+                       SamplePlaybackOptions options = null)
+    new PlaybackVariation(ulong seed) { MinPitchCents, MaxPitchCents, MinGainDb,
+        MaxGainDb, MinStartOffsetSeconds, MaxStartOffsetSeconds }
+    PitchRatio.FromSemitones(double semitones, double cents = 0)
+    new SpatialScene(int sampleRate, SpatialSceneOptions options = null)
+    SpatialScene.CreateForSharedOutput(SpatialSceneOptions options = null)
+    scene.Play()                                        // -> IWavePlayer
+    scene.AddEmitter(ISampleProvider source, SpatialEmitterOptions options = null)
+    scene.AddEmitter(SampleBuffer buffer, SpatialEmitterOptions options = null,
+                     SamplePlaybackOptions playback = null)
+    scene.RemoveEmitter(SpatialEmitter emitter, double fadeSeconds = 0.01)
+    scene.Listener.SetPose(Vector3 position, Quaternion orientation)
+    scene.Listener.SetYawPitch(float yawDegrees, float pitchDegrees = 0)
+    emitter.Position / .Motion / .Gain / .IsPaused / .DopplerEnabled
+    emitter.Occlusion / .Transmission / .SpatialBlend / .ReverbSend / .Location
+    OrbitMotion.AroundListener(float radius, float secondsPerTurn,
+                               OrbitDirection direction = Clockwise,
+                               float height = 0)
+    LinearMotion.Between(Vector3 from, Vector3 to, float speed,
+                         LinearMotionEnd end = LinearMotionEnd.Stop)
+    VolumetricOcclusion.Estimate(Vector3 listenerPosition, Vector3 sourceCentre,
+                                 float sourceRadius, int rayCount,
+                                 Func<Vector3, Vector3, bool> isSegmentBlocked,
+                                 ulong seed = 0)
+    new AcousticLocationSampleProvider(ISampleProvider source,
+                                       AcousticLocation location = null,
+                                       double crossfadeSeconds = 0.5)
+    AcousticLocation.Create(string name, AcousticLocationParameters parameters)
+    AcousticLocation.FromRoom(string name, AcousticRoom room,
+                              DecayFormula formula = DecayFormula.Eyring)
+    AcousticLocation.FromImpulseResponse(string name,
+                              AcousticImpulseResponse impulseResponse,
+                              float? hybridTransitionSeconds = null)
+    location.WithDecayScale(AcousticBands factors, string name = null)  // etc.
+    new AcousticBarrier(float CutoffHz,
+        AcousticBarrierSlope Slope = AcousticBarrierSlope.DecibelsPerOctave12,
+        float LevelDropDecibels = 0, float PanelResonanceHz = 0,
+        float PanelResonanceQ = 1, float PanelResonanceGainDecibels = 0)
+    barrier.WithPanelResonance(float frequencyHz, float q, float gainDecibels)
+    location.WithBarrier(AcousticBarrier? barrier, string name = null)
+    location.Barrier / parameters.Barrier                 // null: none
+    AcousticLocations.HeardFromInside
+    AcousticLocationRegistry.Register(AcousticLocation location)
+    AcousticLocationRegistry.Get(string name) / .TryGet(name, out location)
+    ImpulseResponseFile.Load(string fileName)
+    new SpatialSceneOptions { OutputMode, SpeakerLayout, LfeLevel,
+                              LfeCrossoverHz, AmbisonicOrder }
+    scene.SpeakerLayout / scene.OutputMode / scene.WaveFormat.Channels
+    scene.Listener.PerspectiveCorrection = new PerspectiveCorrection(
+        float horizontalFieldOfViewDegrees, float strength = 1,
+        float screenHalfAngleDegrees = 30,
+        float? verticalFieldOfViewDegrees = null,
+        float? screenVerticalHalfAngleDegrees = null)
+    new SpeakerDirection(string label, float azimuthDegrees,
+                         float elevationDegrees = 0, bool isLfe = false)
+    new SpeakerLayout(string name, params SpeakerDirection[] speakers)
+    SpeakerLayout.Mono / .Stereo / .Quad / .Surround51 / .Surround71 /
+                 .Surround512 / .Surround514 / .Surround714 / .ForChannelCount(n)
+    new SpeakerPanner(SpeakerLayout layout).ComputeGains(Vector3 direction,
+                                                         Span<float> gains)
+    surroundPlayer.OutputSpeakerLayout = layout          // null: the 2D path
+    surroundConfiguration.SpeakerPositions3D = Vector3[]
+    AmbisonicPlayback.Open(string path, AmbisonicPlaybackOptions options = null)
+    new AmbisonicPlayback(ISampleProvider source,
+                          AmbisonicPlaybackOptions options = null)
+    field.ListenerOrientation / .Hrtf / .Gain / .Order / .Speakers
+    new AmbisonicPlaybackOptions { Speakers, Hrtf, Weighting, Anchor,
+                                   SubBlockFrames }
+    new AmbisonicEncoder(ISampleProvider source, int order = 3)
+    encoder.Direction / .Gain
+    new AmbisonicSpeakerDecoder(int order, SpeakerLayout layout,
+        AmbisonicDecoderWeighting weighting = AmbisonicDecoderWeighting.MaxRE)
+    decoder.Decode(ReadOnlySpan<float> field, Span<float> speakers, int frames)
+    AmbisonicRotation.ComputeMatrix(Quaternion rotation, int order,
+                                    Span<float> matrix)
+    AmbiX.Encode(Vector3 direction, int order, Span<float> coefficients)
+    AmbiX.ToAmbisonicFrame(Vector3) / .FromAmbisonicFrame(Vector3)
+    new VirtualSurroundSampleProvider(ISampleProvider source,
+                                      VirtualSurroundOptions options = null)
+    new VirtualSurroundOptions { Layout, Hrtf, LfeGain, SpeakerDistance,
+                                 SubBlockFrames }
+    virtualSurround.ListenerOrientation / .Hrtf / .Layout
     cache.Get(string path)                  // SoundFontCache / SfzInstrumentCache
                                             //   / DecentSamplerInstrumentCache
     DecentSamplerInstrument.Load(string path)           // also (path, options)
@@ -5672,4 +7172,17 @@ QUICK REFERENCE CARD
        takes the wire's 0-15. Percussion is 10 in the table and 9 in a message.
    17. An IAudioFileWriter never closes the stream it was handed, and .wav and
        .aiff both need one that can seek.
+   18. new AlgorithmicReverbModifier(...) { ScaleToSampleRate = true } - every
+       time, in new code. Off (the default, for compatibility) the room
+       changes size with the sample rate.
+   19. Spatial coordinates: +X right, +Y up, -Z FORWARD; positive yaw turns
+       LEFT. A scene's ISampleProvider sources run at the scene's rate -
+       recordings go in as a SampleBuffer. Doppler is off until you switch it
+       on per emitter.
+   20. Speaker azimuths count CLOCKWISE (+90 = right); layouts are in WAVE
+       channel order; LFE channels never get panned sound. The shared output
+       is stereo - more channels need an engine device of their own.
+   21. Ambisonics is AmbiX (ACN, SN3D), orders 1-3, and its +X-front, +Y-left,
+       +Z-up axes apply to the channel data only; directions and quaternions
+       you pass are in the library frame.
 ================================================================================

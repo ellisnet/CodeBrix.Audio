@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using CodeBrix.Audio.Dmo;
 using CodeBrix.Audio.Wave.SampleProviders;
 using CodeBrix.Audio.Utils;
 
@@ -409,7 +410,18 @@ public class WaveFileWriter : Stream
         }
         else if (WaveFormat.BitsPerSample == 32 && WaveFormat.Encoding == WaveFormatEncoding.Extensible)
         {
-            writer.Write(UInt16.MaxValue * (Int32)sample);
+            // WAVE_FORMAT_EXTENSIBLE at 32 bits is either IEEE float or 32-bit integer PCM, by its sub-format.
+            // (This used to write UInt16.MaxValue * (Int32)sample whatever the sub-format: the cast truncated
+            // every sample between -1 and 1 to zero, so a multichannel float file came out silent. Fixed
+            // 2026-12-04.)
+            if (WaveFormat is WaveFormatExtensible extensible && extensible.SubFormat == AudioMediaSubtypes.MEDIASUBTYPE_IEEE_FLOAT)
+            {
+                writer.Write(sample);
+            }
+            else
+            {
+                writer.Write((Int32)Math.Round(Math.Clamp((double)sample, -1.0, 1.0) * Int32.MaxValue));
+            }
             dataChunkSize += 4;
         }
         else if (WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat)

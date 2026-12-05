@@ -1,5 +1,5 @@
 using CodeBrix.Audio.Engine.Abstracts;
-using System.Runtime.CompilerServices;
+using CodeBrix.Audio.Engine.Acoustics;
 using CodeBrix.Audio.Engine.Enums;
 using CodeBrix.Audio.Engine.Interfaces;
 using CodeBrix.Audio.Engine.Midi.Enums;
@@ -11,16 +11,45 @@ namespace CodeBrix.Audio.Engine.Modifiers;  //was previously: SoundFlow.Modifier
 /// <summary>
 /// Free-verb algorithmic reverb modifier.
 /// </summary>
+/// <remarks>
+/// A front over the family's ONE reverb implementation (shared with CodeBrix.Audio's
+/// <c>Synth.Reverb</c>), in its per-channel arrangement: every channel of the format has its own
+/// comb/all-pass bank, pre-delay and slow modulation. The sound is bit for bit what this modifier has
+/// always produced.
+/// <para>
+/// SET <see cref="ScaleToSampleRate"/> TO TRUE IN NEW CODE. Left at its default (false, for
+/// compatibility with existing code and saved projects), the delay lines are the published Freeverb
+/// sample counts at EVERY rate, so the room is a different size at each rate - half the size, and a
+/// shorter tail, at 88.2 kHz than at 44.1 kHz.
+/// </para>
+/// <para>
+/// TWO DELIBERATE SOUND CHANGES from earlier versions of this modifier: the modulation no longer
+/// reallocates and empties a comb whenever it moves (the tail used to die about half a second in,
+/// whatever the room size; it now rings for as long as <see cref="RoomSize"/> says, and nothing
+/// allocates while it plays), and a <see cref="PreDelay"/> of exactly 100 ms now delays by 100 ms
+/// instead of by nothing.
+/// </para>
+/// <para>
+/// ACOUSTIC LOCATIONS: set <see cref="Location"/> to put the sound in a place (a cathedral, a tiled
+/// bathroom, a canyon...) instead - the family's location reverb replaces the Freeverb tank, and
+/// <see cref="Wet"/> becomes the dry/reverb balance. Left null (the default) nothing changes.
+/// </para>
+/// </remarks>
 public sealed class AlgorithmicReverbModifier : SoundModifier
 {
-    private const int NumCombs = 8;
-    private const int NumAllPasses = 4;
+    private const int LocationChunkFrames = 1024;
+    private const int LocationSwitchFrames = 2400;
 
-    // Comb filters (indexed by channel, then by comb filter index)
-    private CombFilter[][] _combFilters;
-
-    // All-pass filters (indexed by channel, then by all-pass filter index)
-    private AllPassFilter[][] _allPassFilters;
+    private readonly Reverberator _reverb;
+    private readonly AudioFormat _format;
+    private AcousticLocationProcessor? _locationProcessor;
+    private AcousticLocation? _location;
+    private bool _locationOn;
+    private float _locationMix;
+    private bool _processedAny;
+    private float[] _locationScratch = [];
+    private float[] _frameIn = [];
+    private float[] _frameOut = [];
 
     private float _wet = 0.5f; // Wet/dry mix (0-1)
     private float _roomSize = 0.5f; // Room size (0-1)
@@ -28,48 +57,10 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
     private float _width = 1f; // Stereo width (0-1) - Now used for multichannel spread
     private float _preDelay; // Pre-delay time (in milliseconds)
     private float _mix = 0.5f; // Early reflection / reverb tail mix (0-1)
-    private int _preDelaySamples;
-    private float[][] _preDelayBuffers; // Pre-delay buffer per channel
-    private int[] _preDelayIndices;
-
-    // Modulation
-    private const float ModulationRate = 0.1f; // Modulation rate in Hz (fixed for now)
-    private const float ModulationDepth = 0.005f; // Modulation depth
-    private float[] _modulatedCombTuning;
-    private float[] _lfoPhase;
-    
-    private readonly AudioFormat _format;
+    private bool _scaleToSampleRate; // Delay lengths kept in seconds at every rate (opt-in)
 
     /// <inheritdoc />
     public override string Name { get; set; } = "Free-verb Algorithmic Reverb";
-
-    // Default values for filter parameters (per channel)
-    private static readonly float[][] CombTunings =
-    [
-        [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], // Channel 0
-        [1139, 1211, 1298, 1379, 1445, 1514, 1580, 1640], // Channel 1
-        [1150, 1222, 1311, 1392, 1460, 1529, 1597, 1657], // Channel 2 
-        [1163, 1235, 1324, 1405, 1475, 1544, 1614, 1674], // Channel 3
-        [1176, 1248, 1337, 1418, 1490, 1559, 1631, 1691], // Channel 4
-        [1189, 1261, 1350, 1431, 1505, 1574, 1648, 1708], // Channel 5
-        [1202, 1274, 1363, 1444, 1520, 1589, 1665, 1725], // Channel 6
-        [1215, 1287, 1376, 1457, 1535, 1604, 1682, 1742]  // Channel 7
-    ];
-
-    private static readonly float[][] AllPassTunings =
-    [
-        [556, 441, 341, 225], // Channel 0
-        [569, 454, 354, 238], // Channel 1
-        [582, 467, 367, 251], // Channel 2
-        [595, 480, 380, 264], // Channel 3
-        [608, 493, 393, 277], // Channel 4
-        [621, 506, 406, 290], // Channel 5
-        [634, 519, 419, 303], // Channel 6
-        [647, 532, 432, 316]  // Channel 7
-    ];
-
-    private const float FixedGain = 0.015f;
-    private const int MaxCombDelaySamples = 8000; // Max delay for comb filters (e.g. ~180ms @ 44.1kHz)
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AlgorithmicReverbModifier" /> class.
@@ -77,13 +68,11 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
     public AlgorithmicReverbModifier(AudioFormat format)
     {
         _format = format;
-        _combFilters = [];
-        _allPassFilters = [];
-        _preDelayBuffers = [];
-        _preDelayIndices = [];
-        _lfoPhase = [];
-        _modulatedCombTuning = [];
-        UpdateParameters();
+        _reverb = new Reverberator(ReverbConfiguration.PerChannel(format.SampleRate, format.Channels, false));
+        _reverb.SetDecay(_roomSize, _damp);
+        _reverb.Wet = _wet;
+        _reverb.Width = _width;
+        _reverb.Mix = _mix;
     }
 
     /// <summary>
@@ -93,7 +82,12 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
     public float Wet
     {
         get => _wet;
-        set => _wet = Math.Clamp(value, 0f, 1f);
+        set
+        {
+            _wet = Math.Clamp(value, 0f, 1f);
+            _reverb.Wet = _wet;
+            UpdateLocationBalance();
+        }
     }
 
     /// <summary>
@@ -106,7 +100,7 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
         set
         {
             _roomSize = Math.Clamp(value, 0f, 1f);
-            UpdateReverbSettings();
+            _reverb.SetDecay(_roomSize, _damp);
         }
     }
 
@@ -120,7 +114,7 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
         set
         {
             _damp = Math.Clamp(value, 0f, 1f);
-            UpdateReverbSettings();
+            _reverb.SetDecay(_roomSize, _damp);
         }
     }
 
@@ -131,7 +125,11 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
     public float Width
     {
         get => _width;
-        set => _width = Math.Clamp(value, 0f, 1f);
+        set
+        {
+            _width = Math.Clamp(value, 0f, 1f);
+            _reverb.Width = _width;
+        }
     }
 
     /// <summary>
@@ -144,7 +142,7 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
         set
         {
             _preDelay = Math.Clamp(value, 0f, 100f);
-            _preDelaySamples = (int)(_preDelay * _format.SampleRate / 1000f);
+            _reverb.SetPreDelay(_preDelay);
         }
     }
 
@@ -155,14 +153,187 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
     public float Mix
     {
         get => _mix;
-        set => _mix = Math.Clamp(value, 0f, 1f);
+        set
+        {
+            _mix = Math.Clamp(value, 0f, 1f);
+            _reverb.Mix = _mix;
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets whether the reverb keeps the same size in SECONDS at every sample rate. Default
+    /// <see langword="false"/>, which is this modifier's original behaviour, kept bit for bit so existing
+    /// code and saved projects sound exactly as they did. ENABLE IT IN ALL NEW CODE.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The comb and all-pass lengths are Freeverb's published tunings, which are sample counts at
+    /// 44.1 kHz. With this off they are used as sample counts at whatever rate the format has, so the
+    /// room shrinks as the rate rises: at 96 kHz every delay is 0.46 of its 44.1 kHz length in seconds and
+    /// the tail decays about twice as fast. With it on they are scaled from 44.1 kHz to the format's rate,
+    /// so the delays - and with them the modulation's sweep, which is a fraction of each delay - are the
+    /// same in seconds at every rate, and the decay time with them. The pre-delay is in milliseconds
+    /// either way. At 44.1 kHz on and off are identical.
+    /// </para>
+    /// <para>
+    /// Changing it rebuilds the delay lines, so whatever tail was ringing is dropped; set it before
+    /// playback. It is saved in a composition project; a project saved before it existed loads with it
+    /// off.
+    /// </para>
+    /// </remarks>
+    public bool ScaleToSampleRate
+    {
+        get => _scaleToSampleRate;
+        set
+        {
+            _scaleToSampleRate = value;
+            _reverb.SetTuningScale(value ? ReverbTuningScale.ScaledExact : ReverbTuningScale.Unscaled);
+        }
+    }
+
+    /// <summary>
+    /// Gets or sets an ACOUSTIC LOCATION to put the sound in, in place of this modifier's Freeverb tank;
+    /// null (the default, and what <see cref="AcousticLocation.None"/> also means) keeps the Freeverb
+    /// reverb exactly as it always was.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// With a location set, the sound goes through the location's early reflections, tail, echoes and
+    /// resonances (or its impulse response), decorrelated across every channel of the format, and
+    /// <see cref="RoomSize"/>, <see cref="Damp"/>, <see cref="Width"/>, <see cref="PreDelay"/>,
+    /// <see cref="Mix"/> and <see cref="ScaleToSampleRate"/> are not used. <see cref="Wet"/> becomes the
+    /// balance: at 0.5 (the default) the dry sound and the location's reverb are both at full level, as
+    /// the location describes them; towards 0 the reverb fades out, towards 1 the dry sound does.
+    /// </para>
+    /// <para>
+    /// Setting it builds the location's reverb on the calling thread. Changing from one location to
+    /// another crossfades (the old tail rings on); switching between the Freeverb tank and a location
+    /// crossfades over 50 ms. It is saved in a composition project: a registered location (every
+    /// built-in, and any the application registered) by its name, any other by its values (see
+    /// <see cref="AcousticLocationRegistry"/>); a project saved without it loads with none.
+    /// </para>
+    /// </remarks>
+    public AcousticLocation? Location
+    {
+        get => Volatile.Read(ref _location);
+        set
+        {
+            var location = value == null || value.Kind == AcousticLocationKind.None ? null : value;
+            lock (_reverb)
+            {
+                if (location != null)
+                {
+                    if (_locationProcessor == null)
+                    {
+                        var channels = Math.Clamp(_format.Channels, 1, 16);
+                        _locationScratch = new float[LocationChunkFrames * Math.Max(1, _format.Channels)];
+                        _frameIn = new float[channels];
+                        _frameOut = new float[channels];
+                        var processor = new AcousticLocationProcessor(_format.SampleRate, channels);
+                        processor.SetLocation(location);
+                        _locationProcessor = processor;
+                        UpdateLocationBalance();
+                    }
+                    else
+                    {
+                        _locationProcessor.SetLocation(location);
+                    }
+                }
+
+                Volatile.Write(ref _location, location);
+                Volatile.Write(ref _locationOn, location != null);
+            }
+        }
+    }
+
+    // The shared implementation behind this front, for the tests.
+    internal Reverberator Core => _reverb;
+
+    // The location effect, once a location has been set (tests).
+    internal AcousticLocationProcessor? LocationProcessor => _locationProcessor;
+
+    private void UpdateLocationBalance()
+    {
+        var processor = _locationProcessor;
+        if (processor != null)
+        {
+            processor.DryGain = Math.Min(1f, 2f * (1f - _wet));
+            processor.WetGain = Math.Min(1f, 2f * _wet);
+        }
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// With no <see cref="Location"/> this is exactly the base behaviour (each sample through
+    /// <see cref="ProcessSample"/>). With one, whole frames go through the location effect.
+    /// </remarks>
+    public override void Process(Span<float> buffer, int channels)
+    {
+        if (!Enabled)
+        {
+            return;
+        }
+
+        var on = Volatile.Read(ref _locationOn);
+        var processor = _locationProcessor;
+        if (!_processedAny)
+        {
+            // Whatever was chosen before the first sound applies from the first sample.
+            _processedAny = true;
+            _locationMix = on ? 1f : 0f;
+        }
+
+        if (processor == null || (!on && _locationMix == 0f))
+        {
+            base.Process(buffer, channels);
+            return;
+        }
+
+        channels = Math.Max(1, channels);
+        var chunk = LocationChunkFrames * channels;
+        for (var offset = 0; offset < buffer.Length; offset += chunk)
+        {
+            var part = buffer.Slice(offset, Math.Min(chunk, buffer.Length - offset));
+            var target = on ? 1f : 0f;
+            if (_locationMix == target)
+            {
+                if (on)
+                {
+                    processor.Process(part, channels);
+                }
+                else
+                {
+                    base.Process(part, channels);
+                }
+
+                continue;
+            }
+
+            // Switching between the Freeverb tank and the location: both run, crossfaded.
+            var frames = part.Length / channels;
+            var scratch = _locationScratch.AsSpan(0, part.Length);
+            part.CopyTo(scratch);
+            base.Process(part, channels);
+            processor.Process(scratch, channels);
+            var start = _locationMix;
+            var end = Math.Abs(target - start) <= frames / (float)LocationSwitchFrames
+                ? target
+                : start + Math.Sign(target - start) * frames / (float)LocationSwitchFrames;
+            for (var i = 0; i < part.Length; i++)
+            {
+                var m = start + (end - start) * (i / channels + 1) / frames;
+                part[i] = part[i] * (1f - m) + scratch[i] * m;
+            }
+
+            _locationMix = end;
+        }
     }
 
     /// <inheritdoc />
     public override void ProcessMidiMessage(MidiMessage message)
     {
         if (message.Command != MidiCommand.ControlChange) return;
-        
+
         var value = message.ControllerValue / 127.0f;
 
         switch (message.ControllerNumber)
@@ -182,256 +353,28 @@ public sealed class AlgorithmicReverbModifier : SoundModifier
         }
     }
 
-    private void UpdateReverbSettings()
-    {
-        foreach (var filter in _combFilters)
-        {
-            if (filter == null) continue;
-            foreach (var innerFilter in filter)
-            {
-                if (innerFilter != null)
-                {
-                    innerFilter.Feedback = _roomSize;
-                    innerFilter.Damp = _damp;
-                }
-            }
-        }
-    }
-
-    private void UpdateParameters()
-    {
-        var numChannels = _format.Channels;
-        var structureChanged = false;
-
-        // Ensure filter arrays are the correct size
-        if (_combFilters.Length != numChannels)
-        {
-            _combFilters = new CombFilter[numChannels][];
-            _modulatedCombTuning = new float[numChannels * NumCombs];
-            structureChanged = true;
-        }
-
-        if (_allPassFilters.Length != numChannels)
-        {
-            _allPassFilters = new AllPassFilter[numChannels][];
-            structureChanged = true;
-        }
-
-        for (var channel = 0; channel < numChannels; channel++)
-        {
-            if (structureChanged || _combFilters[channel] == null || _combFilters[channel].Length != NumCombs)
-            {
-                var newChannelCombs = new CombFilter[NumCombs];
-                for (var i = 0; i < NumCombs; i++)
-                {
-                    var combTuning = CombTunings[channel % CombTunings.Length][i];
-                    _modulatedCombTuning[channel * NumCombs + i] = combTuning;
-                    newChannelCombs[i] = new CombFilter((int)combTuning)
-                    {
-                        Feedback = _roomSize,
-                        Damp = _damp
-                    };
-                }
-                _combFilters[channel] = newChannelCombs;
-            }
-            else
-            {
-                 for (var i = 0; i < NumCombs; i++)
-                 {
-                    _modulatedCombTuning[channel * NumCombs + i] = CombTunings[channel % CombTunings.Length][i];
-                    _combFilters[channel][i].Feedback = _roomSize;
-                    _combFilters[channel][i].Damp = _damp;
-                 }
-            }
-
-            if (structureChanged || _allPassFilters[channel] == null || _allPassFilters[channel].Length != NumAllPasses)
-            {
-                var newChannelAllPass = new AllPassFilter[NumAllPasses];
-                for (var i = 0; i < NumAllPasses; i++)
-                {
-                    newChannelAllPass[i] = new AllPassFilter((int)AllPassTunings[channel % AllPassTunings.Length][i]);
-                }
-                _allPassFilters[channel] = newChannelAllPass;
-            }
-        }
-
-        var maxPreDelaySamples = (int)(_format.SampleRate * 0.1f); // Max 100ms
-        maxPreDelaySamples = Math.Max(1, maxPreDelaySamples); // Ensure at least 1 sample
-
-        if (structureChanged || _preDelayBuffers.Length != numChannels || (_preDelayBuffers.Length > 0 && (_preDelayBuffers[0] == null || _preDelayBuffers[0].Length != maxPreDelaySamples)))
-        {
-            _preDelayBuffers = new float[numChannels][];
-            for (var channel = 0; channel < numChannels; channel++)
-            {
-                _preDelayBuffers[channel] = new float[maxPreDelaySamples];
-            }
-        }
-
-        if (structureChanged || _preDelayIndices.Length != numChannels)
-        {
-            _preDelayIndices = new int[numChannels]; // Resets to 0
-        }
-
-        if (structureChanged || _lfoPhase.Length != numChannels)
-        {
-            var newLfoPhase = new float[numChannels];
-            for (var channel = 0; channel < numChannels; channel++)
-            {
-                newLfoPhase[channel] = (numChannels > 0) ? channel * (MathF.PI / numChannels) : 0;
-            }
-            _lfoPhase = newLfoPhase;
-        }
-
-        // Update preDelaySamples based on current sample rate if not explicitly set yet
-        if (_preDelaySamples == 0 && _preDelay > 0)
-        {
-             _preDelaySamples = (int)(_preDelay * _format.SampleRate / 1000f);
-        }
-    }
-
     /// <inheritdoc />
+    /// <remarks>
+    /// With a <see cref="Location"/> set, a frame is processed once its last channel has arrived, so this
+    /// sample-at-a-time path returns each channel's output one frame late (<see cref="Process"/>, which
+    /// the engine calls, does not).
+    /// </remarks>
     public override float ProcessSample(float sample, int channel)
     {
-        if (channel < 0 || channel >= _format.Channels || channel >= _combFilters.Length)
-            return sample;
-
-        var lfo = MathF.Sin(_lfoPhase[channel]) * ModulationDepth;
-        _lfoPhase[channel] += 2 * MathF.PI * ModulationRate / _format.SampleRate;
-        if (_lfoPhase[channel] > MathF.PI)
-            _lfoPhase[channel] -= 2 * MathF.PI;
-
-        var input = sample * FixedGain;
-
-        if (_preDelaySamples > 0 && _preDelayBuffers[channel].Length > 0)
+        var processor = _locationProcessor;
+        if (processor == null || !Volatile.Read(ref _locationOn) || channel < 0 || channel >= _frameIn.Length)
         {
-            _preDelayBuffers[channel][_preDelayIndices[channel]] = input;
-            input = _preDelayBuffers[channel][(_preDelayIndices[channel] - _preDelaySamples + _preDelayBuffers[channel].Length) % _preDelayBuffers[channel].Length];
-            _preDelayIndices[channel] = (_preDelayIndices[channel] + 1) % _preDelayBuffers[channel].Length;
+            return _reverb.ProcessInsert(sample, channel);
         }
 
-
-        float earlyReflectionsOutput = 0;
-        float reverbTailOutput = 0;
-
-        var channelCombs = _combFilters[channel];
-        if (channelCombs == null) return sample; // Should not happen if UpdateParameters is correct
-
-        for (var i = 0; i < NumCombs; i++)
+        var output = _frameOut[channel];
+        _frameIn[channel] = sample;
+        if (channel == _frameIn.Length - 1)
         {
-            var comb = channelCombs[i];
-            if (comb == null) continue; // Should not happen
-
-            var modulatedDelay = _modulatedCombTuning[channel * NumCombs + i] * (1 + lfo);
-            comb.SetDelay((int)modulatedDelay);
-
-            var combOutput = comb.Process(input);
-            if (i < NumCombs / 2)
-                earlyReflectionsOutput += combOutput;
-            reverbTailOutput += combOutput;
+            _frameIn.CopyTo(_frameOut, 0);
+            processor.Process(_frameOut, _frameOut.Length);
         }
 
-        var channelAllPasses = _allPassFilters[channel];
-        if (channelAllPasses == null) return sample; // Should not happen
-
-        for (var i = 0; i < NumAllPasses; i++)
-        {
-            var allPass = channelAllPasses[i];
-            if (allPass == null) continue; // Should not happen
-            reverbTailOutput = allPass.Process(reverbTailOutput);
-        }
-
-        var mixedOutput = earlyReflectionsOutput * (1 - _mix) + reverbTailOutput * _mix;
-
-        var spread = 0f;
-        if (_format.Channels > 1)
-        {
-            spread = _width * (channel - (_format.Channels - 1) / 2f) / (_format.Channels - 1);
-        }
-
-        return sample * (1 - _wet) + mixedOutput * _wet * (1 - spread);
-    }
-
-    private class CombFilter
-    {
-        private float[] _buffer;
-        private int _bufferIndex;
-        private float _feedback;
-        private float _damp1;
-        private float _damp2;
-        private float _lastOut;
-
-        public CombFilter(int initialDelay)
-        {
-            _feedback = 0.5f;
-            _damp1 = 0.5f;
-            _damp2 = 1f - _damp1;
-            _lastOut = 0f;
-            _bufferIndex = 0;
-            var clampedDelay = Math.Clamp(initialDelay, 1, MaxCombDelaySamples);
-            _buffer = new float[clampedDelay];
-        }
-
-        public float Feedback
-        {
-            get => _feedback;
-            set => _feedback = value;
-        }
-
-        public float Damp
-        {
-            get => _damp1;
-            set
-            {
-                _damp1 = value;
-                _damp2 = 1f - value;
-            }
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public float Process(float input)
-        {
-            var output = _buffer[_bufferIndex];
-            _lastOut = (output * _damp2) + (_lastOut * _damp1);
-            _buffer[_bufferIndex] = input + _lastOut * _feedback;
-            _bufferIndex = (_bufferIndex + 1) % _buffer.Length;
-            return output;
-        }
-
-        public void SetDelay(int delay)
-        {
-            delay = Math.Clamp(delay, 1, MaxCombDelaySamples);
-
-            if (_buffer.Length == delay)
-                return;
-
-            _buffer = new float[delay];
-            Array.Clear(_buffer, 0, _buffer.Length);
-            _bufferIndex = 0;
-            _lastOut = 0f;
-        }
-    }
-
-    private class AllPassFilter
-    {
-        private readonly float[] _buffer;
-        private int _bufferIndex;
-        private const float Feedback = 0.5f;
-
-        public AllPassFilter(int delay)
-        {
-            delay = Math.Clamp(delay, 1, MaxCombDelaySamples / 2);
-            _buffer = new float[delay];
-            _bufferIndex = 0;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public float Process(float input)
-        {
-            var buffered = _buffer[_bufferIndex];
-            var output = -input + buffered;
-            _buffer[_bufferIndex] = input + buffered * Feedback;
-            _bufferIndex = (_bufferIndex + 1) % _buffer.Length;
-            return output;
-        }
+        return output;
     }
 }

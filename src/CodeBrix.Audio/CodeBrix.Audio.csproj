@@ -30,7 +30,15 @@
     <PackageIcon>icon-codebrix-128.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Copyright>Copyright (c) 2026 Jeremy Ellis and contributors</Copyright>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!--
+      GeneratePackageOnBuild makes `dotnet build` produce the .nupkg. It is left off while
+      `dotnet pack` runs (the CLI sets _IsPacking=true): NuGet's Pack target skips Build
+      whenever GeneratePackageOnBuild is true, so `dotnet pack` would pack whatever DLL is
+      already in bin/ - failing with NU5026 on a clean tree, or shipping a stale DLL under
+      a fresh version. With it off, `dotnet pack` builds first and then packs, as usual.
+      The Desktop, ModestSynth and MidiConnect projects carry the same condition.
+    -->
+    <GeneratePackageOnBuild Condition="'$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
     <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <IsPackable>true</IsPackable>
     <PackageTags>audio;wav;mp3;ogg;vorbis;flac;midi;abc;abc-notation;abc-to-midi;abc2midi;waveform;dsp;id3;playback;recording;engine;miniaudio;packets;soundfont;sfz;dspreset;sampler;multitrack;stems;mpe;synthesis;midi-stream;CodeBrix</PackageTags>

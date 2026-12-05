@@ -1,9 +1,10 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 
-This file is packed into all four packages built from this repository -
+This file is packed into all five packages built from this repository -
 CodeBrix.Audio.Core.MitLicenseForever, CodeBrix.Audio.MitLicenseForever,
-CodeBrix.Audio.ModestSynth.MitLicenseForever and
-CodeBrix.Audio.MidiConnect.MitLicenseForever - and is the authoritative
+CodeBrix.Audio.ModestSynth.MitLicenseForever,
+CodeBrix.Audio.MidiConnect.MitLicenseForever and
+CodeBrix.Audio.Sofa.MitLicenseForever - and is the authoritative
 provenance record for all of them.
 
 The CodeBrix.Audio.Core.MitLicenseForever NuGet package ships two assemblies
@@ -23,7 +24,11 @@ the native desktop backends):
                             visualization) with a bundled native miniaudio
                             backend for Windows, macOS, and Linux. Vendored from
                             SoundFlow, miniaudio and stb_vorbis (entries 3-4
-                            and 6).
+                            and 6). It also holds the NAudio-derived FFT
+                            (entry 1; Dsp/) and the Freeverb reverb code that
+                            came with MeltySynth (entry 7; Acoustics/), moved
+                            down from CodeBrix.Audio, whose public types use
+                            them.
 
 The CodeBrix.Audio.ModestSynth.MitLicenseForever NuGet package ships one
 assembly:
@@ -45,6 +50,12 @@ assembly:
                             alongside original CodeBrix code. It binds to the
                             operating system's MIDI services; no native MIDI
                             library or external device driver is bundled.
+
+The CodeBrix.Audio.Sofa.MitLicenseForever NuGet package ships one assembly:
+
+  * CodeBrix.Audio.Sofa  — measured head-related transfer functions read from
+                            SOFA files. Contains no native code, no data and NO
+                            third-party source: it is original CodeBrix code.
 
 These assemblies incorporate source code (and, for the Engine, a native library)
 adapted from the open-source projects listed below. Every incorporated project
@@ -83,7 +94,8 @@ Incorporated source (production):
       (NAudio.Core/Codecs/*).
     - DSP primitives for analysis: FFT, biquad filters, envelope follower,
       voice-activity detection, and supporting math/utility types
-      (NAudio.Core/Dsp/*, NAudio.Core/Utils/*).
+      (NAudio.Core/Dsp/*, NAudio.Core/Utils/*). The FFT's core now sits in
+      CodeBrix.Audio.Engine (src/CodeBrix.Audio.Engine/Dsp/).
     - Standard MIDI File reading and writing: MidiFile, the MidiEvent type
       hierarchy, and MidiEventCollection (NAudio.Midi/*).
 
@@ -525,7 +537,8 @@ Incorporated source (production):
     per-voice biquad filter, reverb and chorus, the voice engine, and the MIDI
     file reader and sequencer) was vendored into CodeBrix.Audio under
     src/CodeBrix.Audio/Synth/. Its sample applications and build tooling were
-    not incorporated.
+    not incorporated. Its reverb (Freeverb) now sits in CodeBrix.Audio.Engine
+    (src/CodeBrix.Audio.Engine/Acoustics/), behind CodeBrix.Audio.Synth.Reverb.
 
     It reached CodeBrix.Audio by way of Doom.Brix, which had vendored it first;
     that intermediate copy added nothing, so this is a vendoring of MeltySynth

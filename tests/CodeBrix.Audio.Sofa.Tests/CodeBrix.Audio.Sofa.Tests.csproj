@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="xunit.v3" Version="4.0.2" />
+    <PackageReference Include="SilverAssertions.ApacheLicenseForever" Version="1.0.248.1071" />
+  </ItemGroup>
+
+  <!--
+    The synthetic HDF5/SOFA fixtures are generated in memory by Fixtures/Hdf5TestWriter.cs; no
+    SOFA file is stored in the repository. The real-file corpus lives outside the tracked tree
+    and is found through CODEBRIX_AUDIO_SOFA_CORPUS (see SofaCorpusTests.cs).
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeBrix.Audio.Sofa\CodeBrix.Audio.Sofa.csproj" />
+  </ItemGroup>
+
+  <!--
+    The renderer tests drive Core types directly (HrtfRenderParameters, SpatialScene, the
+    analytic head model), so Core is referenced here as well, as the other test projects do.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CodeBrix.Audio\CodeBrix.Audio.csproj" />
+  </ItemGroup>
+
+</Project>

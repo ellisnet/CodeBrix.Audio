@@ -14,7 +14,10 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       file library (WAV / MP3 / Ogg Vorbis / FLAC, MIDI, abc notation, ID3 and
       Vorbis tags, SoundFont, SFZ and Decent Sampler instruments, instrument
       libraries and per-part routing, rendering to a file through a registry of
-      writers, multi-track playback, DSP primitives) plus the bundled
+      writers, multi-track playback, variable-rate sample playback, spatial
+      (3D) sound for headphones and loudspeakers, Ambisonics, surround to
+      headphones, acoustic locations and the one shared reverb, DSP
+      primitives) plus the bundled
       CodeBrix.Audio.Engine assembly for device playback and recording. One
       file covers both assemblies. Core owns them; Desktop supplies native assets.
       Android integration lives in the sibling CodeBrix.Audio.Android repository.
@@ -34,6 +37,15 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       and sending music out to the devices that accept it. Built and published
       from this repository at the same version as CodeBrix.Audio, and packed
       with its own README.md.
+
+  src/CodeBrix.Audio.Sofa/AGENT-README.txt
+      CodeBrix.Audio.Sofa.MitLicenseForever - the measured-HRTF add-on:
+      reading SOFA (AES69) SimpleFreeFieldHRIR files with a managed reader for
+      the HDF5 subset SOFA writers use, and rendering them through the spatial
+      scene's head-related seam (and so Ambisonic decoding and surround to
+      headphones) in place of the built-in analytic head. Ships
+      no measured data. Built and published from this repository at the same
+      version as CodeBrix.Audio, and packed with its own README.md.
 
 MAINTAINER AND EXTRAS
 ---------------------
@@ -55,6 +67,8 @@ GENERAL
       The nuget.org page of CodeBrix.Audio.ModestSynth.MitLicenseForever.
   src/CodeBrix.Audio.MidiConnect/README.md
       The nuget.org page of CodeBrix.Audio.MidiConnect.MitLicenseForever.
+  src/CodeBrix.Audio.Sofa/README.md
+      The nuget.org page of CodeBrix.Audio.Sofa.MitLicenseForever.
   README-INDEX.txt
       This file.
   THIRD-PARTY-NOTICES.txt
@@ -69,6 +83,11 @@ ALSO WORTH READING, IN PLACE
       inspect, play).
   samples/SunoInstrumentSwap/README.md
       What the stems-render sample shows, its options and how to run it.
+  samples/SpatialAudio/README.md
+      The listening sample for the variable-rate player, spatial sound,
+      loudspeaker output, Ambisonics, surround to headphones, measured HRTFs
+      and acoustic locations: its scenes, their keys, live play and offline
+      renders.
   tools/build_native_libraries/README.txt
       How the seven native backends are built and verified, why the Linux ones
       are built in containers, and the steps for adopting a built binary into

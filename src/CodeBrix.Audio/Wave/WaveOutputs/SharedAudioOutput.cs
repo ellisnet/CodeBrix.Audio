@@ -44,6 +44,7 @@ public static class SharedAudioOutput
     private static Func<AudioEngine> _engineFactory = () => new MiniAudioEngine();
     private static AudioPlaybackDevice _device;
     private static Func<AudioFormat, DeviceConfig> _deviceConfigFactory;
+    private static Func<IReadOnlyList<DeviceInfo>, DeviceInfo?> _playbackDeviceSelector;
     private static Func<AudioEngine, AudioPlaybackDevice, IDisposable> _outputObserver;
     private static IDisposable _outputObservation;
     private static bool _invokingExtension;
@@ -98,6 +99,49 @@ public static class SharedAudioOutput
         {
             RequireExtensionConfiguration();
             _deviceConfigFactory = factory;
+        }
+    }
+
+    /// <summary>
+    /// Chooses which playback device each future shared output opens, instead of the system's default device.
+    /// Call before playback starts; this registration survives Shutdown.
+    /// </summary>
+    /// <param name="selector">Given the engine's playback devices (freshly enumerated, in the engine's order),
+    /// returns one of them to open, or null for the system's default device. Return an element of the given list:
+    /// a <see cref="DeviceInfo"/> enumerated by another engine carries an <see cref="DeviceInfo.Id"/> that is not
+    /// valid for the shared output's engine. Pass null to clear the registration
+    /// and go back to the default device, which is also what happens when no selector was ever registered.</param>
+    /// <remarks>
+    /// <para>
+    /// Every player that sounds through the shared output - <see cref="WaveOutEvent"/>,
+    /// <see cref="CodeBrix.Audio.Playback.AudioFilePlayer"/>, <see cref="CodeBrix.Audio.Playback.SoundEffectClip"/>,
+    /// <see cref="CodeBrix.Audio.Playback.MidiMusicPlayer"/>, <see cref="CodeBrix.Audio.Playback.MultiTrackPlayer"/>,
+    /// <see cref="CodeBrix.Audio.Playback.PacketAudioPlayer"/> - then plays on the chosen device. The selector runs
+    /// each time the shared output starts (the first sound, and the first sound after a <see cref="Shutdown"/>),
+    /// so a device plugged in since the last start is seen. Recognise the device by what does not change: its USB
+    /// ids (<see cref="DeviceInfo.UsbVendorId"/>, <see cref="DeviceInfo.UsbProductId"/>,
+    /// <see cref="DeviceInfoExtensions.FindByUsbId"/>), its <see cref="DeviceInfo.HardwarePath"/>, or its
+    /// <see cref="DeviceInfo.OsDeviceId"/>; names are for showing to people. Returning null when the wanted
+    /// device is absent plays on the default device instead:
+    /// </para>
+    /// <code>
+    /// SharedAudioOutput.UsePlaybackDeviceSelector(devices => devices.FindByUsbId(0x04e8, 0x7083));
+    /// </code>
+    /// <para>
+    /// The selector runs synchronously on the starting control thread, after the engine has enumerated its
+    /// devices. It must not call back into shared-output configuration, lifecycle or player operations. A device
+    /// that fails to open fails the start, exactly as the default device would; an exception from the selector
+    /// fails the start too, with cleanup. Read which device is playing with <see cref="TryObserveOutput"/>
+    /// (<see cref="AudioDevice.Info"/> is the chosen device, and null for the default device).
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Output is running or an extension is executing.</exception>
+    public static void UsePlaybackDeviceSelector(Func<IReadOnlyList<DeviceInfo>, DeviceInfo?> selector)
+    {
+        lock (Gate)
+        {
+            RequireExtensionConfiguration();
+            _playbackDeviceSelector = selector;
         }
     }
 
@@ -654,11 +698,23 @@ public static class SharedAudioOutput
                     engine.RegisterPacketCodecFactory(packetFactory);
                 }
 
+                // The default device unless a selector chose one. Enumeration only happens when a selector
+                // is registered, so callers without one start exactly as before.
+                DeviceInfo? chosen = null;
+                if (_playbackDeviceSelector != null)
+                {
+                    engine.UpdateAudioDevicesInfo();
+                    var devices = Array.AsReadOnly(engine.PlaybackDevices ?? Array.Empty<DeviceInfo>());
+                    _invokingExtension = true;
+                    try { chosen = _playbackDeviceSelector(devices); }
+                    finally { _invokingExtension = false; }
+                }
+
                 DeviceConfig config;
                 _invokingExtension = true;
                 try { config = _deviceConfigFactory?.Invoke(format); }
                 finally { _invokingExtension = false; }
-                device = engine.InitializePlaybackDevice(null, format, config);
+                device = engine.InitializePlaybackDevice(chosen, format, config);
                 _invokingExtension = true;
                 try { observation = _outputObserver?.Invoke(engine, device); }
                 finally { _invokingExtension = false; }

@@ -10,7 +10,7 @@ in this file is needed to use the package.
 
 PURPOSE AND SCOPE
 =================
-This repository produces FOUR MIT NuGet packages at one shared version:
+This repository produces FIVE MIT NuGet packages at one shared version:
 
   CodeBrix.Audio.Core.MitLicenseForever (src/CodeBrix.Audio/)
       Owns CodeBrix.Audio.dll and CodeBrix.Audio.Engine.dll, preserving their
@@ -23,11 +23,15 @@ This repository produces FOUR MIT NuGet packages at one shared version:
   CodeBrix.Audio.MidiConnect.MitLicenseForever (src/CodeBrix.Audio.MidiConnect/)
       Physical MIDI device assembly; depends on Core. Its own README/AGENT-README
       are packed.
+  CodeBrix.Audio.Sofa.MitLicenseForever (src/CodeBrix.Audio.Sofa/)
+      Measured-HRTF assembly (SOFA files through Core's head-related seam);
+      depends on Core. Its own README/AGENT-README are packed. Shaped exactly
+      like ModestSynth and MidiConnect; see THE SOFA ADD-ON AND ITS HDF5 READER.
 
 Engine remains a private project reference bundled into Core. Platform packages
 supply native assets. The Apache-2.0 CodeBrix.Audio.Android backend lives in its
 own repository and depends on pinned Core NuGet. Opus also depends on Core.
-ModestSynth/Opus applications reference Desktop or Android themselves.
+ModestSynth/Sofa/Opus applications reference Desktop or Android themselves.
 
 The Android backend is registered through SharedAudioOutput.UseEngineFactory.
 Its startup registration is explicit; the default desktop MiniAudioEngine factory
@@ -42,7 +46,12 @@ miniaudio and stb_vorbis are Unlicense/MIT-0). The first licence to add a
 condition - BSD-3, for Opus - was pushed into a SEPARATE package,
 CodeBrix.Audio.Opus.BsdLicenseForever, in its own repository. That is the
 standing precedent for the family: a licence that adds a condition gets its own
-package, and this one stays what its id claims.
+package, and this one stays what its id claims. The same bar rules out
+APACHE-2.0 CODE in any .MitLicenseForever package: Apache code stays Apache
+inside a package (its licence text, NOTICE, change statements and patent
+terms travel with it), so the id would no longer be true. MIT code may go into
+an Apache package; never the other way round. See WHAT MAY BE READ WHEN
+PORTING for how the spatial and acoustics work kept to it.
 
 
 REPOSITORY LAYOUT
@@ -60,6 +69,9 @@ REPOSITORY LAYOUT
   src/CodeBrix.Audio.MidiConnect/  the physical MIDI device add-on - its OWN
                                  package, packed with its own README.md and
                                  AGENT-README.txt exactly as ModestSynth is
+  src/CodeBrix.Audio.Sofa/       the measured-HRTF (SOFA) add-on - its OWN
+                                 package, packed with its own README.md and
+                                 AGENT-README.txt exactly as ModestSynth is
   native/miniaudio/              C sources and CMake project for the native
                                  backend, plus BUILD-PROVENANCE.txt
   tools/build_native_libraries/  the native build + verification driver
@@ -73,11 +85,16 @@ REPOSITORY LAYOUT
   tests/CodeBrix.Audio.Engine.Tests/ native-decode-path tests
   tests/CodeBrix.Audio.ModestSynth.Tests/  the add-on's test project
   tests/CodeBrix.Audio.MidiConnect.Tests/  the MIDI device add-on's test project
+  tests/CodeBrix.Audio.Sofa.Tests/   the SOFA add-on's test project (synthetic
+                                    HDF5/SOFA fixtures written by its own test
+                                    writer; real files only behind a gate)
   tests/CodeBrix.Audio.MidiConnect.AndroidTests/  Android MIDI echo test app;
                                     outside the solution, see its README.md
   tests/Assets/                      audio, soundfont and synth fixtures
   samples/                           runnable samples (SunoInstrumentSwap with
-                                     its OWN .slnx, MidiConnect a lone .csproj),
+                                     its OWN .slnx, MidiConnect and SpatialAudio
+                                     each a lone .csproj; SpatialAudio also
+                                     references the Engine and Sofa projects),
                                      NOT referenced by CodeBrix.Audio.slnx,
                                      so the library never builds or tests them.
                                      They reference the src projects rather than
@@ -87,9 +104,18 @@ REPOSITORY LAYOUT
                                      instrument - what they render comes from
                                      what the user points them at. samples/
                                      .gitignore is the second line of defence
-                                     against a render landing in the repository;
+                                     against a render landing in the repository
+                                     (it also keeps any *.sofa file out);
                                      a sample refuses an output folder inside it
                                      as the first.
+  Downloaded/                        GIT-IGNORED (the root .gitignore carries
+                                     /Downloaded/): locally downloaded material
+                                     that must never be committed or shipped.
+                                     Today it holds sofa-corpus/, the real-file
+                                     SOFA corpus, whose README.txt records each
+                                     file's source, licence and writer. It
+                                     exists only on a machine that downloaded
+                                     it.
   CodeBrix.Audio.slnx                the solution. The Solution Items folder
                                      carries .gitignore, AGENT-README.txt,
                                      EXTRAS-README.txt, global.json,
@@ -97,7 +123,7 @@ REPOSITORY LAYOUT
                                      MAINTAINER-README.txt, README-INDEX.txt,
                                      README.md, THIRD-PARTY-NOTICES.txt and
                                      Directory.Build.props; the Tests folder
-                                     carries the four test projects
+                                     carries the five test projects
   Directory.Build.props              computes $(BuildVersion) once for the whole
                                      repository - see BUILDING
   global.json                        selects the test runner. It does NOT pin an
@@ -249,6 +275,71 @@ holds the render to values pinned with a tolerance. Any new read of MPE state
 must sit behind the same gate. See PINNED RENDERS AND THE PLATFORM MATHS LIBRARY,
 under TESTING, for why a committed digest is the wrong fence for either pair.
 
+THE SAMPLE PLAYER, SPATIAL SOUND AND ACOUSTIC LOCATIONS follow the same shapes.
+Each has its own section further down (THE ONE REVERB, THE VARIABLE-RATE SAMPLE
+PLAYER, SPATIAL (3D) SOUND, ACOUSTIC LOCATIONS, THE SOFA ADD-ON AND ITS HDF5
+READER); this is the map:
+
+  src/CodeBrix.Audio/Wave/SampleProviders/
+      the variable-rate player - SampleBuffer, SamplePlayback,
+      SamplePlaybackPool, SamplePlaybackHandle, SamplePlaybackOptions,
+      PlaybackVariation (with the internal VariationDraw), PitchRatio,
+      SampleInterpolation - beside the long-established providers; and the
+      location front AcousticLocationSampleProvider with ImpulseResponseFile,
+      the loader that turns an audio file into an AcousticImpulseResponse.
+  src/CodeBrix.Audio/Dsp/Internal/
+      CatmullRom and WindowedSincKernel (the player's interpolators, also read
+      by the Doppler line) and SplitMix64 (the seeded generator behind
+      PlaybackVariation and VolumetricOcclusion). Internal: the public seeds
+      are plain ulong values.
+  src/CodeBrix.Audio/Spatial/
+      public entry points at the root - SpatialScene, SpatialSceneOptions,
+      SpatialEmitter, SpatialEmitterOptions, SpatialListener, ThreeBandGains,
+      VolumetricOcclusion, PerspectiveCorrection, VirtualSurroundSampleProvider
+      with VirtualSurroundOptions, and the enums; Models/ (distance, air
+      absorption, directivity), Motion/ (the built-in motions), Hrtf/ (the
+      public head-related seam and the analytic head model), Ambisonics/
+      (AmbiX, AmbisonicEncoder, AmbisonicRotation, AmbisonicSpeakerDecoder,
+      AmbisonicPlayback and its options and enums, with the decoder design,
+      binaural decoder and field rotator internal under Ambisonics/Internal/);
+      everything that renders is internal under Internal/ (the analytic head
+      renderer, the three output stages - binaural, speaker, Ambisonic bus -
+      the virtual speaker bank, the Doppler line, the filters, the
+      per-location reverb bus, the sequence-lock hand-over slot).
+  src/CodeBrix.Audio.Engine/Acoustics/
+      THE ONE REVERB (Reverberator, its configurations, tunings, comb and
+      all-pass filters, the location stages, the partitioned convolver - all
+      internal) and the PUBLIC acoustic location model (AcousticLocation,
+      AcousticLocations, AcousticLocationRegistry, AcousticLocationParameters,
+      AcousticRoom, AcousticSurfaces, AcousticMaterial, AcousticBands,
+      AcousticEcho, AcousticResonance, AcousticImpulseResponse, DecayFormula,
+      AcousticLocationKind), with the internal plain-effect processor
+      (AcousticLocationProcessor) and the project-file converter.
+  src/CodeBrix.Audio.Engine/Dsp/
+      RadixTwoFft, RealFft and FloatComplex - the family's one FFT, internal.
+      Core's public FastFourierTransform and FftProcessor forward to it.
+  src/CodeBrix.Audio.Engine/Components/
+      beside SurroundPlayer, the PUBLIC speaker model - SpeakerDirection,
+      SpeakerLayout and SpeakerPanner (3D vector-base amplitude panning) - so
+      that the Engine's SurroundPlayer and Core's speaker scene and Ambisonic
+      decoder share one panner.
+  src/CodeBrix.Audio.Sofa/
+      the add-on's public SOFA and HRTF types at the root; Internal/Hdf5/ (the
+      reader), Internal/Geometry/ (the direction triangulation) and
+      Internal/Rendering/ (preparation, resampling, convolution).
+
+WHY THE REVERB, THE LOCATIONS AND THE FFT LIVE IN THE ENGINE. Core references
+the Engine and the Engine cannot reference Core; the Engine is bundled inside
+the Core package, so code placed there adds no package. Anything that a Core
+front AND an Engine front both need - the reverb (Synth.Reverb in Core,
+AlgorithmicReverbModifier in the Engine), the location model both of them
+take, the FFT the shared convolution runs on, and the speaker layouts and
+panner (SurroundPlayer in the Engine; the speaker scene and Ambisonic decoder
+in Core) - therefore lives in the Engine. The implementation stays internal, and the Engine's
+InternalsVisibleTo.cs grants CodeBrix.Audio (beside CodeBrix.Audio.Engine.Tests)
+so Core's fronts can reach it. Code there keeps the Engine's own style (NRT,
+ImplicitUsings), as everything in the Engine does.
+
 
 BUILDING
 ========
@@ -344,12 +435,14 @@ coverlet.collector any more; `dotnet test` produces test results and nothing
 else. If you want coverage, add the collector locally for the run rather than
 committing it back into the csproj files.
 
-There are four test projects: tests/CodeBrix.Audio.Tests (the bulk of them),
-tests/CodeBrix.Audio.Engine.Tests (~70, which exercise the native decode path
-without opening a device), tests/CodeBrix.Audio.ModestSynth.Tests (the
-synthesis add-on) and tests/CodeBrix.Audio.MidiConnect.Tests (the MIDI device
-add-on - see MIDICONNECT TESTING below). The core project deliberately does NOT reference the add-on:
-what a consumer who never installed it hears is only testable from a project that
+There are five test projects: tests/CodeBrix.Audio.Tests (the bulk of them),
+tests/CodeBrix.Audio.Engine.Tests (the native decode path without opening a
+device, and the Engine-side reverb, acoustic locations and project
+persistence), tests/CodeBrix.Audio.ModestSynth.Tests (the synthesis add-on),
+tests/CodeBrix.Audio.MidiConnect.Tests (the MIDI device add-on - see
+MIDICONNECT TESTING below) and tests/CodeBrix.Audio.Sofa.Tests (the SOFA
+add-on - see THE SOFA ADD-ON AND ITS HDF5 READER). The core project
+deliberately does NOT reference the synthesis add-on: what a consumer who never installed it hears is only testable from a project that
 cannot see it, so the "without the add-on" cases live in the core project and the
 "with it" cases live in the add-on's. Most of the core project's tests are
 adapted from the upstream
@@ -594,7 +687,11 @@ rather than quietly not running them.
 
   CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS            opens a device and makes a sound
                                                (CodeBrix.Audio.Tests and
-                                               CodeBrix.Audio.ModestSynth.Tests)
+                                               CodeBrix.Audio.ModestSynth.Tests),
+                                               including the variable-rate
+                                               player, spatial-scene and
+                                               acoustic-location listening
+                                               tests
   CODEBRIX_AUDIO_ENGINE_RUN_PLAYBACK_TESTS     the same, for the Engine tests
   CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS      records briefly from every real
                                                capture device on every backend
@@ -614,10 +711,15 @@ rather than quietly not running them.
                                                renders to disk
   CODEBRIX_AUDIO_RUN_GM_MEASUREMENTS           the General MIDI render-speed,
                                                headroom and loudness measurements
+  CODEBRIX_AUDIO_RUN_SPATIAL_MEASUREMENTS      the CPU cost of spatial emitters,
+                                               the output modes, the
+                                               Ambisonic and surround renderers
+                                               and acoustic locations
+                                               (CodeBrix.Audio.Tests)
 
-(CODEBRIX_AUDIO_DS_CORPUS, CODEBRIX_AUDIO_SUNO_CORPUS and
-CODEBRIX_AUDIO_GM_SOUNDFONT are not gates of this kind - they point at material
-that never enters the repository. See CORPORA NEVER ENTER THE REPOSITORY below.)
+(CODEBRIX_AUDIO_DS_CORPUS, CODEBRIX_AUDIO_SUNO_CORPUS,
+CODEBRIX_AUDIO_GM_SOUNDFONT and CODEBRIX_AUDIO_SOFA_CORPUS are not gates of this
+kind - they point at material that never enters the repository. See CORPORA NEVER ENTER THE REPOSITORY below.)
 
 RUN THE DEFAULT-INSTRUMENT TESTS BY THEMSELVES, AND HERE IS WHY.
 InstrumentLibraryRegistry is static and process-wide, and "the first library
@@ -677,6 +779,19 @@ out as audio. Take the figures in Release, on an otherwise idle machine:
     CODEBRIX_AUDIO_RUN_GM_MEASUREMENTS=1 \
       dotnet $M/CodeBrix.Audio.ModestSynth.Tests.dll \
       -class "*GeneralMidiMeasurementTests*" -parallelMode none
+
+CODEBRIX_AUDIO_RUN_SPATIAL_MEASUREMENTS is the same kind of gate for the
+spatial work: SpatialSceneMeasurementTests renders scenes of many emitters
+offline and prints the CPU time per emitter (with and without Doppler and
+occlusion), the cost of each output mode at several emitter counts, and the cost
+of the sound-field and surround-bed renderers, and AcousticLocationMeasurementTests
+prints what each location costs - as one shared reverb in a scene and as a plain
+effect. It too ASSERTS NOTHING ABOUT A CLOCK - the figures are printed for a
+person to read - and they mean something only in Release on an otherwise idle
+machine:
+
+    CODEBRIX_AUDIO_RUN_SPATIAL_MEASUREMENTS=1 \
+      dotnet test --project tests/CodeBrix.Audio.Tests -c Release
 
 THE AUDIBLE GENERAL MIDI TESTS, AND HOW TO RUN A LISTENING SITTING
 -------------------------------------------------------------------
@@ -758,6 +873,89 @@ envelope shapes, tremolo depth) must measure RMS over the window instead.
 
 A handful of other tests carry [Fact(Skip = "...")]: NUnit [Explicit] tests
 carried over as skipped, plus two manual performance tests.
+
+LISTENING TO THE SAMPLE PLAYER, SPATIAL SOUND AND ACOUSTIC LOCATIONS
+--------------------------------------------------------------------
+Two ways in, and a listening sitting usually wants both. LISTEN ON HEADPHONES:
+the spatial renders are binaural, and their front/back/above cues mean nothing
+on loudspeakers. Keep CPU-heavy work (builds, full test runs) off the machine
+while someone is listening.
+
+THE AUDIBLE TESTS sit behind CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS, take
+AudibleTestScope like every other sounding test, and play the Close Encounters
+motif, so a broken path sounds broken:
+
+  Wave/SampleProviders/SamplePlaybackPoolAudibleTests   the motif from ONE
+        recorded note, every note a play of the same SampleBuffer at its own
+        rate - voices that sound together start together, in unison;
+  Spatial/SpatialSceneAudibleTests     the motif circling the head, approaching
+        and receding, flying past with Doppler and then without, and staying
+        put while the head turns;
+  Spatial/AcousticLocationAudibleTests the motif in several contrasting places,
+        and walking from a small room into a cathedral;
+  Spatial/SpatialOutputAudibleTests    a 5.1 bed walking round the virtual
+        speakers on headphones, an Ambisonic field staying put while the head
+        turns, the Ambisonic-bus scene orbiting the head, and perspective
+        correction pulling the picture's edge in to the screen's edge.
+
+Run them from the built test assembly, as the General MIDI sitting above is:
+
+    dotnet build CodeBrix.Audio.slnx -c Release
+    T=tests/CodeBrix.Audio.Tests/bin/Release/net10.0/CodeBrix.Audio.Tests.dll
+    export CODEBRIX_AUDIO_RUN_PLAYBACK_TESTS=1     # for this sitting
+    dotnet $T -class "*SpatialSceneAudibleTests*"
+    dotnet $T -class "*AcousticLocationAudibleTests*"
+    dotnet $T -class "*SamplePlaybackPoolAudibleTests*"
+    dotnet $T -class "*SpatialOutputAudibleTests*"
+
+THE SAMPLE APP, samples/SpatialAudio, is where the features are LISTENED TO
+rather than merely proven. It is a console app: a lone .csproj referencing the
+src projects, NOT in CodeBrix.Audio.slnx, never packed, carrying no audio (its
+sounds are generated in code; a WAV/MP3/FLAC/Ogg file of your own can replace
+them). Each scene shows one thing - player scenes (pitch-varied footsteps, a
+hundred overlapping plays, the two interpolators), spatial scenes (orbit,
+approach, fly-by, directivity, head turn, several emitters, occlusion, spatial
+blend), location scenes (every built-in in turn, walking between two places,
+a custom location, convolution, hybrid, and the heard-from-inside places as
+before-and-after pairs - dry, then inside - with --location to start at one by
+name), output scenes (the scene on a speaker
+layout chosen with --layout, an AmbiX file or a field made in code with the head
+turning, a growing swarm through one Ambisonic bus, a 5.1 bed on headphones with
+head tracking, perspective correction) and a head-model scene switching between
+the analytic head and SOFA files given with --sofa / --sofa-folder (the files
+stay where they are; samples/.gitignore excludes *.sofa). Two modes:
+
+  - play <scene>     live through the shared output, with keys to change what
+                     the scene shows (optionally on a device chosen by name);
+                     a speaker scene opens an engine device with the
+                     layout's channel count instead (MultichannelOutput), or
+                     plays folded to headphones with --fold;
+  - render <scene>   offline to a WAV plus a .txt saying what happens when,
+                     through a fixed script of the same changes the keys make
+                     - the same seed always renders exactly the same file.
+                     render-locations writes one short file per built-in
+                     location, and render-heard-inside one before-and-after
+                     file per heard-from-inside location with a text file of
+                     their barriers and levels; a speaker scene renders one channel per
+                     speaker (WAVE_FORMAT_EXTENSIBLE with the channel mask),
+                     and the fold command turns any such bed into a
+                     headphone file through virtual speakers.
+
+It REFUSES AN OUTPUT FOLDER INSIDE THE REPOSITORY (samples/.gitignore is the
+second line of defence). Its README.md has the exact commands and every scene's
+keys. When a listener is not at the machine, render the scenes to a folder
+OUTSIDE the repository, with the command lines beside them, and listen later:
+that is how the listening checkpoints of this work were kept.
+
+THE ALLOCATION TESTS use AllocationProbe (in tests/CodeBrix.Audio.Tests/Utils/,
+with copies in the Engine, ModestSynth and Sofa test projects), never a single
+reading of GC.GetAllocatedBytesForCurrentThread: a collection triggered by
+ANOTHER test thread retires the calling thread's allocation context and
+overstates the difference by a few kilobytes, which made "allocates nothing"
+fail about one full run in three. The probe repeats the measurement and keeps
+the LOWEST reading - work that really allocates allocates every time, so the
+assertion is not weakened. Build the delegate before calling it; a closure
+allocates when it is created.
 
 PINNED RENDERS AND THE PLATFORM MATHS LIBRARY
 ---------------------------------------------
@@ -880,6 +1078,13 @@ not failed, when the environment variable that points at it is unset:
                                   SAMPLER ENGINE for what the tests over it
                                   prove and for the survey tool that reads the
                                   same folder.
+    CODEBRIX_AUDIO_SOFA_CORPUS    a folder of real SOFA files for the SOFA
+                                  add-on's corpus tests (SofaCorpusTests,
+                                  SofaHrtfCorpusTests): every *.sofa at its
+                                  top level must open as SimpleFreeFieldHRIR,
+                                  pass the sanity checks and render; every
+                                  *.sofa in its other-conventions/ sub-folder
+                                  must be refused as not supported.
 
     CODEBRIX_AUDIO_SUNO_CORPUS=~/somewhere/corpus dotnet test CodeBrix.Audio.slnx
 
@@ -890,6 +1095,23 @@ it that way - asking one stem for its audio puts 40 MB in the temp folder. The
 exception is the end-to-end test gated by the SoundFont variable, which has to
 extract a song's audio to build a player and calls song.ClearCache() in a finally
 to take it back out again.
+
+THE SOFA CORPUS LIVES IN THE REPOSITORY FOLDER BUT NEVER IN THE REPOSITORY. Its
+home is Downloaded/sofa-corpus/ inside the working copy, and the whole
+/Downloaded/ folder is git-ignored, so nothing in it is ever committed; it is
+never packed or shipped either. Its README.txt is the record that matters: for
+every file, the database it came from, its source, its licence (several are
+non-commercial or share-alike, and some state none - acceptable ONLY because
+the files stay on the machine as local test input) and which writer produced it
+(MATLAB/Octave, Python or netCDF-C - the point of the corpus is to cover
+different writers and HDF5 feature mixes). Treat every file as untrusted data.
+To use it:
+
+    CODEBRIX_AUDIO_SOFA_CORPUS=$PWD/Downloaded/sofa-corpus \
+      dotnet test --project tests/CodeBrix.Audio.Sofa.Tests
+
+A machine without the folder simply skips those tests. Adding a file means
+downloading it there AND adding its line to that README.txt.
 
 Whatever a General MIDI SoundFont on this machine happens to be, it is a LOCAL
 convenience. TimGM6mb is what most Linux distributions install and it is GPL:
@@ -2152,11 +2374,13 @@ THE ADD-ON'S SIDE OF THE JOIN
 
 PACKAGING AND PUBLISHING
 ========================
-  FOUR PACKAGES, ONE VERSION, PUBLISHED TOGETHER. Build Core, Desktop,
-  ModestSynth and MidiConnect with one explicit BuildVersion. Publish Core first,
-  then the three dependent packages. Do not publish dependents until that Core
-  version resolves publicly. Publishing remains Jeremy's responsibility; agents must not commit
-  or push changes.
+  FIVE PACKAGES, ONE VERSION, PUBLISHED TOGETHER. Build Core, Desktop,
+  ModestSynth, MidiConnect and Sofa with one explicit BuildVersion. Publish in
+  that order - Core first, then Desktop, ModestSynth, MidiConnect and Sofa. Do
+  not publish dependents until that Core version resolves publicly. The first
+  nuget.org publish of the new CodeBrix.Audio.Sofa.MitLicenseForever id is
+  Jeremy's to make. Publishing remains Jeremy's responsibility; agents must not
+  commit or push changes.
 
   Core nupkg (CodeBrix.Audio.Core.MitLicenseForever):
     lib/net10.0/CodeBrix.Audio.dll and .xml
@@ -2198,14 +2422,21 @@ PACKAGING AND PUBLISHING
     Uses its own README.md and AGENT-README.txt via explicit None Remove/Include:
     the multi-target outer build has no default None glob to Update.
 
+  Sofa nupkg (CodeBrix.Audio.Sofa.MitLicenseForever):
+    Depends on Core ONLY - never on the desktop package - at the shared version,
+    through its ordinary ProjectReference.
+    lib/net10.0/CodeBrix.Audio.Sofa.dll and .xml. No native code, no data:
+    no SOFA file, impulse response or HRTF table is packed, by rule.
+    Uses its own README.md and AGENT-README.txt via None Update.
+
   All packages carry MIT metadata, PackageRequireLicenseAcceptance, the package
   icon and THIRD-PARTY-NOTICES.txt. Core and Desktop share the root
   AGENT-README.txt; Desktop packs the root README.md and Core packs its own.
   MAINTAINER-README.txt, EXTRAS-README.txt and README-INDEX.txt are not packed.
 
   PackageVersionTests (one in each add-on's test project) verifies the
-  Core/ModestSynth and Core/MidiConnect dependency and version relationships
-  using packages in normal bin/Release outputs. The scripts in
+  Core/ModestSynth, Core/MidiConnect and Core/Sofa dependency and version
+  relationships using packages in normal bin/Release outputs. The scripts in
   tools/verify-packages additionally verify assembly ownership, API compatibility,
   unchanged native assets and an unchanged desktop consumer binary. Preserve a
   baseline package before future compatibility-sensitive work.
@@ -2230,12 +2461,18 @@ build, including the inner project-reference builds:
 
     dotnet build CodeBrix.Audio.slnx -c Release -p:BuildVersion=1.0.249.640
 
+`dotnet pack` with the same arguments produces the same five packages and
+builds first: the packable csproj files turn GeneratePackageOnBuild off while
+`dotnet pack` runs, because NuGet's Pack target never builds a project that has
+it on (that was the NU5026 "file to be packed was not found" failure for
+ModestSynth and MidiConnect).
+
 Ordinary development builds need none of that; the version they stamp is
 throwaway either way, and the projects agree in practice because the whole
 solution evaluates inside a second.
 
 Publishing follows the family rule: tag the repository at the version that was
-published, so the latest git tag and the latest nuget.org version agree. All four
+published, so the latest git tag and the latest nuget.org version agree. All five
 packages are published at that one version and the tag names it once.
 
 DOWNSTREAM. CodeBrix.Audio.Opus.BsdLicenseForever pins Core through CodeBrixAudioCoreVersion
@@ -2447,6 +2684,30 @@ Summary: parts of CodeBrix.Audio are adapted from NAudio, NLayer, NVorbis and
 MeltySynth (all MIT); the FLAC decoder and the SFZ engine were written here from
 their specifications; CodeBrix.Audio.Engine is vendored SoundFlow (MIT); the
 native backend is built from miniaudio and stb_vorbis (Unlicense / MIT-0).
+
+THE SPATIAL AND ACOUSTICS WORK VENDORED NOTHING. Two things MOVED rather than
+arrived: the NAudio-derived FFT that was already in Core now lives in the
+Engine's Dsp folder (Core's public types forward to it), and the two copies of
+Freeverb (public domain - one came in with MeltySynth, the other with SoundFlow)
+are now the Engine's one shared Acoustics implementation. Both still ship in the
+same Core package the notices already cover, so THIRD-PARTY-NOTICES.txt changed
+for accuracy only: its description of the Engine assembly, the NAudio and
+MeltySynth entries now say where those parts live, and the Sofa package is
+listed as carrying no third-party code. No licence text was touched. The moved
+files carry the usual markers: RadixTwoFft.cs and RealFft.cs in Engine/Dsp keep
+`//was previously: NAudio.Dsp;` on their namespace lines, and the five Freeverb
+files in Engine/Acoustics - ReverbCombFilter.cs, ReverbAllPassFilter.cs,
+ReverbTank.cs, ReverbTunings.cs and Reverberator.cs - open with the header
+"// This reverb implementation is based on Freeverb, a public domain reverb
+implementation by Jezar at Dreampoint." and carry `//was previously: MeltySynth
+and SoundFlow.Modifiers` on their namespace lines, recording both copies they
+merged. The rest of Engine/Acoustics (the location stages, the convolution, the
+location model, the barrier) is written here and carries no marker. The
+variable-rate player and
+the spatial code began as the owner's own code in another CodeBrix sample (own
+CodeBrix code is not third party: no notice, no provenance comment); everything
+else - the location reverb stages, the room maths, the built-in locations and
+materials, the 3D panner, the Ambisonics, the SOFA reader - was written here.
 
 THE RECORD OF THE STEMS AND DECENT SAMPLER PROJECT. The multi-track player, the
 Suno stems loader, the MIDI/audio alignment estimator, the lenient MIDI readers,
@@ -2723,6 +2984,128 @@ vendoring and those made since, recorded here for provenance:
      MiniAudioCaptureDeviceTests is the real-device check behind
      CODEBRIX_AUDIO_ENGINE_RUN_CAPTURE_TESTS.
 
+ 14. Hardware identity and the shared output's device choice. DeviceInfo
+     gained Transport (DeviceTransport), UsbVendorId, UsbProductId (ushort?,
+     null = unknown), UsbSerialNumber and HardwarePath (never null: "" =
+     unknown, backing fields read through "?? string.Empty" so default(DeviceInfo)
+     and DeviceInfos built by other engines - the Android one - are unknown
+     too) and IsUsbDevice; DeviceInfoExtensions.FindByUsbId searches a list.
+     miniaudio's ma_device_info has no such identity, so it is read in managed
+     code after enumeration (MiniAudioEngine.UpdateAudioDevicesInfo ->
+     Backends/MiniAudio/Identity/LinuxDeviceIdentity.Fill), Linux only and
+     best effort (every failure leaves the identity unknown, never fails
+     enumeration):
+       - pulseaudio backend: PulseAudioDeviceProperties opens its OWN short
+         client connection (libpulse.so.0 via NativeLibrary + function
+         pointers, a private pa_mainloop, 2 s timeout) and reads each
+         sink/source's proplist (device.bus, device.vendor.id,
+         device.product.id, sysfs.path, alsa.card / api.alsa.card); monitor
+         sources are skipped. The serial number and hardware path come from
+         the card's sysfs entry. No native change: miniaudio only exposes a
+         device's name and id, and the codebrix_miniaudio binary is untouched.
+         RE-CHECK the DeviceInfoHead prefix (pa_sink_info / pa_source_info up to
+         proplist) if the client ABI ever changes; DeviceHardwareIdentityTests
+         pins the 64-bit offsets, and the vendored miniaudio.h's
+         ma_pa_sink_info is the in-repository reference.
+       - alsa backend: LinuxSoundCardSysfs maps the PCM name (hw:N,M,
+         CARD=id) to /sys/class/sound/cardN and reads the hardware device
+         (<device>/sound/cardN), its subsystem link, and for USB the USB
+         device's idVendor / idProduct / serial.
+     Windows (WASAPI), macOS (CoreAudio) and the other backends are NOT filled:
+     doing so needs SetupAPI/CfgMgr and IOKit lookups that cannot be verified
+     on the Linux development machine. SharedAudioOutput.UsePlaybackDeviceSelector
+     enumerates and calls the selector in EnsureStarted only when one is
+     registered (callers without one start exactly as before) and passes the
+     chosen DeviceInfo to InitializePlaybackDevice. DeviceHardwareIdentityTests
+     (fixture sysfs tree built from symbolic links, fixture sound-server
+     properties) and BackendRegistrationTests pin both.
+
+ 15. ONE REVERB. AlgorithmicReverbModifier's own Freeverb is gone: the modifier
+     is a front over the shared Acoustics/Reverberator in its PER-CHANNEL
+     arrangement (see THE ONE REVERB), bit for bit what it was - fenced against
+     a test-only frozen copy of the pre-merge modifier - apart from two fixes
+     the owner approved as a deliberate sound change, with no opt-in flag: the
+     LFO modulation no longer reallocates and clears a comb whenever it moves
+     its whole-sample length (an allocation on the audio thread, and the tail
+     died about half a second in, whatever RoomSize said) - each comb now
+     allocates one line at its maximum length and is read through a moving
+     fractional tap; and the pre-delay line is one sample longer, so a PreDelay
+     of exactly 100 ms delays by 100 ms instead of wrapping round to none. The
+     frozen copy carries the same two fixes, so its fence still means "the
+     merge changed nothing".
+     The modifier also gained two public properties, both persisted in project
+     JSON and both defaulting to the old behaviour: ScaleToSampleRate (false =
+     the published tunings as raw sample counts at every rate, as upstream;
+     true = scaled from the 44,100 Hz reference so the delays are the same in
+     seconds at every rate - a project saved before it existed loads with it
+     off) and Location (null = its own tank; an AcousticLocation replaces the
+     tank with the location reverb and Wet becomes the dry/reverb balance;
+     saved by registered name or by value through AcousticLocationJsonConverter,
+     which needed [JsonSerializable(typeof(AcousticLocation))] in
+     CompositionProjectJsonContext).
+     The Engine's InternalsVisibleTo.cs now also grants "CodeBrix.Audio": Core's
+     public Synth.Reverb, FastFourierTransform, FftProcessor and the Decent
+     Sampler convolution effect are fronts over internal Engine code.
+
+ 16. NEW ENGINE FOLDERS THAT ARE NOT SOUNDFLOW'S. Acoustics/ (the shared reverb,
+     the partitioned convolution moved out of the Decent Sampler convolution
+     effect, and the public acoustic location model) and Dsp/ (the FFT moved
+     down from Core - NAudio-derived, so its files carry
+     `//was previously: NAudio.Dsp;` rather than a SoundFlow marker). ONE FFT
+     FIX made there: the twiddle recurrence of RadixTwoFft ran in single
+     precision and lost all accuracy at large sizes (a 1024-point transform's
+     largest false peak was -77 dB, an 8192-point one's -42 dB, a 65536-point
+     transform was garbage); it now runs in double precision with the
+     butterflies taking the twiddle rounded to float, and every size measures
+     at single precision's own limit (FastFourierTransformAccuracyTests). It
+     uses only exactly specified IEEE operations, so the bits are the same on
+     every platform; the frozen FFT copies carry the same fix.
+
+ 17. PROJECT PERSISTENCE KEEPS EFFECT SETTINGS. Upstream's
+     CompositionProjectManager lost them in BOTH directions. On SAVE it wrapped
+     each effect parameter in JsonValue.Create(SerializeToElement(...)), which
+     throws for an object or an array, so every such parameter - a
+     ParametricEqualizer's Bands, a Location saved by value - was dropped with a
+     logged warning; it now uses JsonSerializer.SerializeToNode. On LOAD it
+     looked each parameter up only under its camelCase name while SAVE wrote the
+     declared PascalCase name, so EVERY saved effect parameter was silently
+     dropped and each effect came back at its defaults; it now looks the
+     declared name up first and keeps camelCase as a fallback for hand-written
+     files. Scalars are written exactly as before, so existing project files
+     load (and now load their settings). CompositionProjectManagerTests pins
+     both directions.
+
+ 18. 3D SPEAKER PANNING, OPT-IN, AND TWO SurroundPlayer FIXES. New public types
+     in Components/: SpeakerDirection (azimuth CLOCKWISE, +90 = right - the
+     library's head-related convention, the opposite of the broadcast
+     standards' - elevation up, LFE flag), SpeakerLayout (speakers in WAVE
+     speaker-mask channel order; Mono, Stereo, Quad, Surround51, Surround71,
+     Surround512, Surround514, Surround714, custom layouts, ForChannelCount)
+     and SpeakerPanner (3D VBAP over a convex-hull triangulation of the
+     speaker directions, imaginary speakers closing the sphere where a layout
+     leaves a gap, pairwise ring panning with elevation turned into spread for
+     flat layouts, power-normalised gains, LFE never panned to). ONE panner
+     serves SurroundPlayer, Core's speaker scene and the Ambisonic speaker
+     decoder. SurroundPlayer gained OutputSpeakerLayout (null, the default,
+     keeps the original 2D path BIT FOR BIT; set, with PanningMethod.Vbap and
+     an output of that channel count, the virtual speakers go through the 3D
+     panner) and SurroundConfiguration.SpeakerPositions3D (optional 3D
+     virtual positions; otherwise the 2D ones lifted onto the horizontal
+     plane, (x, y) -> (x, 0, -y)). The 2D path is fenced against a test-only
+     frozen copy of the pre-change player (tests/CodeBrix.Audio.Engine.Tests/
+     Frozen/FrozenSurroundPlayer.cs, SurroundPlayerFrozenCopyTests) over every
+     configuration, panning method, source layout, output channel count and
+     listener movement. Two upstream bugs found while writing that fence were
+     fixed in the live player AND the frozen copy (whose header says so):
+     ProcessSurroundAudio panned a mono or stereo source from tempFrame[0] and
+     tempFrame[1] but, with ONE output channel, rented and cleared only one
+     element, so index 1 was stale ArrayPool data (non-deterministic output);
+     and CalculateEqualPowerPanningFactors divided by a zero distance for a
+     virtual speaker at the listener (5.1's and 7.1's centre) or an output
+     speaker at the listener (the centre of the 5-, 6- and 8-channel layouts,
+     mono's single speaker), making every sample NaN - a zero-length direction
+     now counts as "no direction" and spreads evenly.
+
 
 WHAT MAY BE READ WHEN PORTING, AND WHAT MAY BE TAKEN
 ---------------------------------------------------
@@ -2757,6 +3140,35 @@ implementation is written from the specification, and sfizz is consulted for
 exactly one narrow signal: where it marks an opcode unsupported, that is good
 evidence nobody needs it.
 
+Second worked example: the spatial sound, acoustic locations and SOFA work.
+Its feature list was measured against an Apache-2.0 game-audio engine (Steam
+Audio), and the rule held as follows - keep to it when extending that work:
+
+  - NO APACHE-2.0 CODE in a .MitLicenseForever package, ever (see PURPOSE AND
+    SCOPE). Steam Audio was consulted as DOCUMENTATION ONLY - its published
+    API and integration guides, read as a feature list. Its source was never
+    opened, and none of its documentation text, numeric constants or data
+    tables (its material table included) was copied.
+  - NO EAX / I3DL2 / EFX REVERB PRESET TABLES. Their provenance and licence are
+    unclear. The built-in locations are defined physically here (dimensions and
+    materials through this library's own room maths) and adjusted by ear, each
+    adjustment commented beside its value; the built-in material coefficients
+    and the air-absorption defaults were chosen here as plausible round figures.
+    None of them is copied from any single published table or any other
+    engine's list.
+  - NO MEASURED HRTF DATA ships in any package. The analytic head model needs
+    none; measured sets come only from SOFA files the developer supplies, and
+    the developer must check each file's licence. The corpus files used for
+    testing never leave the git-ignored Downloaded/ folder.
+  - The HDF5 reader in the Sofa add-on was written from the published HDF5
+    file-format specification, and the SOFA layer from the published SOFA
+    (AES69) conventions; no other HDF5, SOFA or HRTF library's code was read.
+  - Everything is published acoustics and DSP technique (Sabine and Eyring,
+    image-source reflections, feedback delay networks, partitioned
+    convolution, Woodworth's interaural time difference, Brown and Duda's head
+    shadow, Pulkki's vector-base amplitude panning, the AmbiX spherical
+    harmonics, max-rE weighting and spherical-design decoding), written here.
+
 
 
 CODING CONVENTIONS
@@ -2784,7 +3196,469 @@ see MAINTAINING CODEBRIX.AUDIO.ENGINE above.
   - Tests use xUnit v3 + SilverAssertions; see TESTING above. Test files are
     named <Class>Tests.cs, methods are snake_case, and bodies mark
     //Arrange //Act //Assert.
+  - The add-ons (ModestSynth, MidiConnect, Sofa) follow these same
+    conventions. Code added to the Engine - its Acoustics and Dsp folders
+    included - follows the Engine's style instead.
+  - Real-time code (anything a Read or a render callback reaches) takes no
+    lock and allocates nothing in steady state; control-thread changes are
+    handed over whole (a sequence-lock slot or one reference write) and
+    smoothed. Assert "allocates nothing" with AllocationProbe, never a single
+    reading (see TESTING), and judge fades and clicks by RMS over windows,
+    never by peaks.
 
+
+THE ONE REVERB
+==============
+THE FAMILY HAS ONE REVERB IMPLEMENTATION: src/CodeBrix.Audio.Engine/Acoustics/
+Reverberator.cs and the stages beside it, all internal to the Engine. Everything
+a consumer touches is a FRONT over it:
+
+  Synth.Reverb (Core, public)
+      the MONO-SEND arrangement (ReverbConfiguration.MonoSendStereo): one mono
+      send in, stereo wet out, delay lines rounded to the running rate,
+      denormal guard on, no modulation, no pre-delay. Behind it: the SoundFont
+      synthesizer, ModestSynth's General MIDI synthesizer and the Decent
+      Sampler reverb effect.
+  AlgorithmicReverbModifier (Engine, public)
+      the PER-CHANNEL arrangement (ReverbConfiguration.PerChannel): a tank,
+      pre-delay and LFO per channel, the early/tail mix, the wet/dry blend and
+      the channel spread; lines unscaled unless ScaleToSampleRate.
+  DecentSamplerConvolutionEffect (Core, internal)
+      the CONVOLUTION mode (PartitionedConvolver); the effect keeps only what
+      is the format's own - reading the file, the mix parameter, and the
+      FX_IR_FILE rebinding.
+  AcousticLocationSampleProvider (Core), AlgorithmicReverbModifier.Location and
+  the spatial scene's per-location bus
+      the LOCATION arrangement (ReverbConfiguration.Location; see ACOUSTIC
+      LOCATIONS), driven by an AcousticLocation.
+
+HOW IT BECAME ONE. There were two copies of Freeverb that had drifted apart -
+Core's Synth/Reverb (carried in with MeltySynth: a mono send, tunings scaled to
+the rate) and the Engine's AlgorithmicReverbModifier (carried in with SoundFlow:
+per channel, pre-delay, modulation, tunings NOT scaled) - plus the Decent
+Sampler effect's own overlap-save convolution. The work went in this order, and
+any future rework of the reverb should go in the same order:
+
+  1. FENCES FIRST, against the code as it stood: test-only FROZEN COPIES of the
+     old implementations (tests/CodeBrix.Audio.Tests/Frozen/ - FrozenReverb,
+     FrozenDecentSamplerConvolutionEffect, FrozenFastFourierTransform,
+     FrozenFftProcessor - and tests/CodeBrix.Audio.Engine.Tests/Frozen/
+     FrozenAlgorithmicReverbModifier), each fed impulse, noise and music-like
+     input (FenceSignals) at several rates, settings and channel layouts, and
+     the live front required to produce EXACTLY the same bits on the same
+     machine (ReverbFrozenCopyTests, AlgorithmicReverbModifierFrozenCopyTests,
+     DecentSamplerConvolutionEffectFrozenCopyTests, FftProcessorFrozenCopyTests).
+     Where a frozen copy cannot be injected - inside the synthesizers - the
+     renders were pinned with the PinnedRender tolerance instead
+     (ReverbUsersPinnedRenderTests, and in the ModestSynth tests
+     GeneralMidiSynthesizerReverbPinnedRenderTests).
+  2. ONE IMPLEMENTATION whose configuration (ReverbConfiguration, with
+     ReverbTuningScale Unscaled / ScaledRounded / ScaledExact) reproduces each
+     old arrangement exactly.
+  3. The fronts re-pointed at it, the fences green, the duplicates DELETED - no
+     second copy is left anywhere.
+  4. Only then the new behaviour: ScaleToSampleRate (opt-in), and the location
+     arrangement with its stages.
+
+THE FROZEN COPIES ARE NOT QUITE VERBATIM, ON PURPOSE. They carry the three
+fixes made to the live code later, so their fences keep meaning "the MERGE (or
+the MOVE) changed nothing" rather than freezing old bugs: the FFT twiddle
+recurrence in double precision (in FrozenFastFourierTransform), and the
+modifier's two approved sound changes - the comb allocated once and read
+through a fractional tap, and the pre-delay line one sample longer (in
+FrozenAlgorithmicReverbModifier). Each file's header says exactly what differs.
+Never "tidy" a frozen copy. The fixes themselves are fenced by explicit tests
+(FastFourierTransformAccuracyTests; AlgorithmicReverbModifierTests: the tail
+decays at the rate RoomSize implies, nothing allocates, 100 ms delays by
+100 ms).
+
+WHERE A FIX GOES. In Reverberator (or ReverbCombFilter / ReverbAllPassFilter /
+the location stages) - ONCE, for every user. A fix that changes what an
+EXISTING user hears must be a new opt-in setting, never a change to a legacy
+configuration, unless the owner approves it as a deliberate sound change (as he
+did for the two per-channel fixes above). New stages go in as configuration
+members that default to OFF, so the two legacy factory methods keep their exact
+sound; the location stages are a third arrangement the legacy ones never see.
+
+DO NOT TIDY THE ARITHMETIC. Float operations are reproduced in their original
+order and shape, including constant expressions the compiler folds (the
+modifier's LFO phase increment is a constant expression for that reason). A
+comb network is a recursion: one reordered addition changes every sample after
+it, and the fences will say so.
+
+THREADING. Nothing in the legacy arrangements is thread-safe beyond what the
+fronts always offered - one rendering thread, settings written between samples.
+SetTuningScale (ScaleToSampleRate) builds the new tanks before publishing them
+with one reference write. The location arrangement is built on the control
+thread that assigns a location and handed to the audio thread whole.
+
+
+THE VARIABLE-RATE SAMPLE PLAYER
+===============================
+BUILT. A player that plays a loaded recording at a rate chosen PER PLAY, many
+plays at once, without copying the recording - the AGENT-README section
+VARIABLE-RATE SAMPLE PLAYBACK is the consumer view. It began as the sample
+player of the VR forest-game sample in the CodeBrix.WebGpu.VR repository (the
+owner's own code, moved in freely: no notice, no provenance comment), with that
+game's fixed 48 kHz and constants turned into the format's rate and options.
+
+THE SHAPE. SampleBuffer holds the samples in one float[] that is never written
+after loading (the factories copy what they are given; Data is internal so plays
+share it and tests can prove there is no copy). SamplePlayback is one play;
+SamplePlaybackPool owns up to MaxVoices of them, creating voices on the control
+thread and handing a finished play's voice to the next Play. The audio thread
+(Read) never locks and, once enough voices exist, never allocates; control
+calls serialise among themselves on a lock the audio thread never takes, and
+SamplePlaybackHandle carries a generation number so it can never reach a later
+play on a reused voice. Rate changes apply at the next block, gain changes glide
+over a few milliseconds, stops fade.
+
+RATE. The effective rate is the play's rate times recordingRate / outputRate,
+so 1 always means the recorded pitch and no separate resampling pass exists. A
+play whose effective rate is exactly 1 with a whole-sample start copies samples
+straight through - which is what makes the "rate 1 copies exactly" test
+possible. Otherwise it reads through Dsp/Internal/CatmullRom (the default -
+judged by ear at the first listening checkpoint, where it was kept as the
+default) or WindowedSincKernel (Kaiser-windowed, one shared immutable table,
+cutoff lowered and kernel widened when transposing up, so fold-back is filtered
+out up to four times the recording's rate).
+
+VARIATION. PlaybackVariation draws three numbers per play, always three
+whatever the ranges (so changing one range never shifts the others' sequence),
+from Dsp/Internal/SplitMix64 under a short lock on the control thread. Same seed
+and same sequence of plays: same output on any machine.
+
+
+SPATIAL (3D) SOUND
+==================
+BUILT. A listener and emitters in 3D, rendered binaurally for headphones, onto
+a loudspeaker layout, or through an Ambisonic bus; Ambisonic sound-field
+playback; surround beds to headphones; perspective correction - the AGENT-README
+sections SPATIAL (3D) SOUND, SPEAKER LAYOUTS AND 3D PANNING, AMBISONICS and
+SURROUND TO HEADPHONES are the consumer view. Like the player,
+it began as the owner's own spatial code in the VR forest-game sample (its
+spatializer, spatial mixer and DSP helpers, judged by ear on a headset); its
+laws and constants became options whose DEFAULTS are that sample's values, and
+its fixed 48 kHz became the scene's rate.
+
+THE SCENE LOOP. SpatialScene.Read copies out of a sub-block buffer and renders
+a new sub-block (SubBlockFrames, 32 by default) whenever it runs dry, so output
+never depends on how the scene is read. Per sub-block: the listener picks up its
+latest control state and motion; each emitter reads EXACTLY one sub-block from
+its source, applies Doppler, the band filter (air x directivity x occlusion
+gains), the gain, distance law and spatial blend, and renders through its own
+HrtfRenderer into the output stage, sending to its location's bus; then each
+location bus runs its shared reverb into the stage; then the master gain.
+
+CONTROL TO AUDIO HAND-OVER. Every control-thread change to an emitter or the
+listener is written whole into a SeqLockSlot (a sequence lock): writers are
+serialised by the owner's lock, and the audio thread never waits - if a write is
+in flight it keeps the last state it read and picks the new one up at the next
+sub-block. Arrays that change shape (the emitter list, the location buses) are
+replaced copy-on-write and published with one Volatile.Write. Anything that must
+allocate (an emitter's buffers, the Doppler line, HRTF renderers, a location's
+reverb) is built on the CONTROL thread before it is published.
+
+THE OUTPUT STAGES (Spatial/Internal/SpatialOutputStage, with an
+EmitterOutputPath per emitter) are chosen by SpatialOutputMode; the scene's
+render loop calls only the stage's members, and an emitter talks only to its
+own path. Beds - a location's reverb and the emitters' early reflections - go in
+through AddBed, and each stage maps them onto its own channels.
+  - BinauralOutputStage (Headphones): every emitter through its own
+    HrtfRenderer into a stereo bus; the unspatialised share reaches both ears
+    delayed by the renderer's latency, so a blend crossfade does not comb. A
+    MODEL CHANGE crossfades on the INPUT between old and new renderers, and -
+    fixed after the SOFA work showed it - two models of different latency are
+    TIME-ALIGNED during the crossfade (the earlier one reads its input through
+    a delay line, so the two outputs meet at one bulk delay and do not comb),
+    and the path's latency, the unspatialised share's read position included,
+    moves between the two by crossfading two read taps of a delay line over a
+    short window (10 ms) instead of jumping. In steady state the path does
+    exactly what it did before those delay lines existed.
+  - SpeakerOutputStage (Speakers): every emitter panned onto the
+    SpeakerLayout by the shared SpeakerPanner from its direction in the
+    listener's frame, gains glided per sample across each sub-block;
+    unspatialised sound from straight ahead; LFE channels silent unless
+    LfeLevel sends (low-passed at LfeCrossoverHz). A location's reverb is
+    built with one decorrelated channel per non-LFE speaker, scaled to the
+    stereo reverb's total energy; stereo beds are panned by each speaker's
+    left-right position, mono beds spread evenly.
+  - AmbisonicOutputStage (AmbisonicHeadphones): every emitter ENCODED into
+    one field of AmbisonicOrder (a few multiply-adds per sample per channel),
+    the field decoded to the ears once per sub-block through a spherical-design
+    set of virtual loudspeakers (VirtualSpeakerBank: 8, 12 or 32) rendered
+    through the HRTF seam - head-related cost independent of the emitter
+    count. Unspatialised sound reaches both ears through the decoder's direct
+    feed, delayed to line up; beds are stereo and added as they are; a model
+    change fades the decoder's renderers down and up.
+
+AMBISONICS (Spatial/Ambisonics) is AmbiX only: ACN order, SN3D, orders 1 to 3.
+AmbiX's frame (+X front, +Y left, +Z up) is NOT the library's; the whole public
+API takes library-frame vectors and quaternions and converts inside
+(AmbiX.ToAmbisonicFrame / FromAmbisonicFrame: x_ambix = -z, y_ambix = -x,
+z_ambix = y), so only channel data is ever in AmbiX's frame. The encoding
+formulas live once, in AmbiX.Encode; the rotation matrix is built by PROJECTION
+from those same formulas (sample directions and their rotations, through a
+pseudo-inverse computed once), so it cannot disagree with them about axes, signs
+or normalisation, and is cheap enough to recompute every sub-block. The speaker
+decoder is an all-round design (a sampling decode onto 240 near-uniform
+directions, max-rE weighted by default, each direction then panned by
+SpeakerPanner), energy-normalised, with nothing to LFE. AmbisonicPlayback
+decodes a 4/9/16-channel field to headphones (a spherical-design virtual layout
+through the HRTF seam) or speakers, rotated by the inverse of the head
+orientation for a world-anchored field. There is NO AAC DECODER in Core; a
+video's AAC soundtrack arrives as PCM from whatever plays the video.
+
+SURROUND TO HEADPHONES (VirtualSurroundSampleProvider) renders each non-LFE
+channel of a bed as a virtual speaker at its layout direction through the HRTF
+seam; the LFE channels reach both ears unplaced at LfeGain, delayed to line up;
+optional head tracking rotates the virtual speakers against the head.
+
+PERSPECTIVE CORRECTION (PerspectiveCorrection, on SpatialListener) scales the
+lateral (and vertical) component of each head-frame direction by
+k = tan(screen half-angle) / tan(camera half field of view), blended by
+strength; null is OFF and leaves the rendering untouched.
+
+SHARED OUTPUT STAYS MONO OR STEREO. Multichannel live output goes through an
+engine playback device of its own; samples/SpatialAudio's MultichannelOutput
+shows the pattern (a SoundComponent reading the scene into the device's master
+mixer). A project referencing the Core SOURCE project needs its own Engine
+project reference to name SpeakerLayout, because Core references the Engine
+privately; NuGet consumers get the Engine assembly with Core and need nothing.
+
+THE HRTF SEAM (Spatial/Hrtf) is public precisely so measured models can live in
+another assembly - the Sofa add-on implements it with nothing internal. Its
+contract (in HrtfModel and HrtfRenderer): a model is an immutable FACTORY,
+called on control threads; a renderer belongs to one source and one thread,
+never allocates, locks or throws in Process, ADDS to the ear buffers, treats the
+parameters as the target for the END of the block, has a constant
+LatencyFrames, and resets allocation-free. The built-in AnalyticHeadModel
+(Woodworth ITD through ONE fractional delay line read once per ear, Brown-Duda
+head shadow, pinna notch, direction colouring, rear cue, near-field ear levels)
+is the default and needs no data.
+
+DOPPLER (Spatial/Internal/DopplerLine) solves the retarded time
+tau = |P(t - tau) - L(t)| / c at each sub-block from a short position history,
+smooths it (DopplerSmoothingSeconds), limits its rate of change to the maximum
+pitch ratio, and reads the delay line with the player's interpolators. It is
+OFF by default (decision recorded with the owner): a tracked head's position
+jitter would otherwise put a faint pitch wobble on every source. Off is bit for
+bit the same as never having had a Doppler path (a test fences it).
+
+FENCES. Formula checks for every model (Woodworth's ITD, the distance laws, the
+cone and polar patterns, three-band air), c/(c - v) and (c + v)/c for Doppler,
+positions and velocities at known times for every motion, block-size
+independence (the same scene read in different block sizes renders identically),
+same-machine determinism, no allocation in steady state (AllocationProbe), and
+click-freedom measured as RMS over windows, never peaks. For the output modes:
+power-normalised panner gains that never reach an LFE channel, a source at a
+speaker coming from that speaker alone, the standard layouts' channels pinned in
+WAVE order; AmbiX coefficients pinned with the published SN3D values in ACN
+order, rotation equal to encoding at the rotated direction, decoded energy
+pointing at the source for every order; each virtual-surround channel rendered
+exactly as the head model renders its direction; and SurroundPlayer's 2D path
+bit-identical to its frozen copy.
+
+
+ACOUSTIC LOCATIONS
+==================
+BUILT. Named places with their own reverb, resonance and echoes - the
+AGENT-README section ACOUSTIC LOCATIONS is the consumer view.
+
+THE MODEL is public in the Engine (Acoustics/): AcousticLocation (immutable;
+direct values, physical room, or impulse response; With... derive copies),
+AcousticLocations (the built-ins), AcousticLocationRegistry, the room maths
+(AcousticRoom, AcousticSurfaces, AcousticMaterial, DecayFormula) and the value
+types. It lives in the Engine so both the Engine's modifier and Core's fronts
+can take a location.
+
+THE LOCATION ARRANGEMENT of the one reverb (ReverbLocationStages) holds a
+generalised pre-delay, box-room early reflections (image sources, from the
+location's default positions as a plain effect, or from each emitter's and the
+listener's positions in a scene), true all-pass diffusion, a feedback delay
+network with decay set separately in three bands, echo taps and resonances in
+parallel, and convolution / hybrid through PartitionedConvolver
+(ReverbConvolution). AcousticLocationProcessor is the plain-effect engine (dry
+through the location's direct-sound filter, plus the reverb of the channels'
+mean decorrelated across all of them, crossfading on change with up to three
+reverbs sounding); in a scene, SceneLocationBus is ONE shared reverb per
+location in use, falling dormant when nothing has sent to it for longer than its
+tail, and each emitter renders its own early reflections.
+
+LOCATION CHANGES IN A SCENE. Each emitter keeps a FIXED POOL of three location
+voices (SpatialEmitter.MaximumLocationVoices): the newest - the effective
+location, fading in or full - and those still fading out, each with its own
+send and early-reflection pattern (one pattern more than voices, so the newest
+can crossfade between two when the emitter or the listener moves). A change
+fades the currently audible voice out from the level it had reached while the
+fades already under way carry on; going back to a location still fading out
+turns that voice round where it is; and when the pool is full, the quietest
+voice still fading goes out over 20 ms and the change waits for its slot - so
+any number of quick changes stays click-free at a bounded cost. Moving into a
+location whose room is LARGER carries the early-reflection lines' history over
+to the new, longer lines (ReverbDelayLine.CopyHistoryFrom,
+EarlyReflectionRenderer.ContinueFrom), so the reflections already in flight do
+not cut out. The rapid-change behaviour is fenced by
+any_number_of_rapid_location_changes_stays_click_free(_and_bounded), and an
+uninterrupted single change still renders the values pinned before this was
+reworked (an_uninterrupted_location_change_still_renders_its_pinned_values, in
+SpatialSceneLocationTests and AcousticLocationProcessorTests, with the
+PinnedRender tolerance).
+
+THE BUILT-INS ARE DEFINED PHYSICALLY (dimensions and materials through the same
+ParametersFromRoom a developer calls), then adjusted by ear where a box of
+uniform surfaces falls short - every adjustment is commented beside its value in
+AcousticLocations.cs. Keep it that way when retuning one: change the room or the
+commented adjustment, never paste in values from elsewhere (see WHAT MAY BE READ
+WHEN PORTING). The long tails (cathedral, large cave) are an ear judgement; the
+decay time per band that the tank of every built-in actually renders is held to
+what the location asks for by tests (Schroeder integration of the rendered
+tail), and every built-in must render finite and bounded.
+
+THE REGISTRY follows InstrumentLibraryRegistry's shape (lock-guarded,
+idempotent for the same instance), with built-in names PROTECTED. Tests that
+register use a unique name each (a Guid suffix), as with the instrument
+registry. Project files save a registered location by name and anything else
+by value (AcousticLocationJsonConverter); impulse responses are never written
+into a project.
+
+HEARD FROM INSIDE: THE BARRIER. A location normally models source and listener
+in the same space; an AcousticBarrier (AcousticBarrier.cs, AcousticBarrierSlope.cs,
+AcousticLocationParameters.Barrier / AcousticLocation.Barrier / WithBarrier) puts
+the source OUTSIDE it: a Butterworth low-pass (6/12/18/24 dB per octave), a level
+drop and an optional panel resonance, applied to BOTH the direct sound and what
+feeds the early reflections and the reverb - per channel first in
+AcousticLocationProcessor (the plain effect and the modifier's Location), per
+emitter after Doppler and before occlusion in the scene (SpatialEmitter.
+ApplyBarrier, using the effective location: the emitter's own, else the
+scene's). The unspatialised share of an emitter bypasses it, and in a location
+with a barrier the distance law scales the reverb send too.
+THE FILTER (AcousticBarrierFilter, internal) is ONE FIXED CHAIN - a one-pole
+low-pass, two state-variable low-pass sections, a state-variable bell for the
+panel resonance, and a gain - all trapezoidal (topology-preserving) filters, so
+they stay stable while their settings move. Every slope is a setting of that
+chain (6 = the one-pole; 12 = one section at Q 0.7071; 18 = one-pole plus one
+section at Q 1; 24 = two sections at Q 0.5412 and 1.3066), and each stage can
+blend continuously to STRAIGHT THROUGH, so a change from one barrier to another,
+or to none, GLIDES every setting over the location crossfade (cutoff and
+resonance frequency on a log scale, levels in dB) instead of switching filters.
+Coefficients are recomputed every few samples of a glide, counted from its
+start, so the output does not depend on block size; with no barrier, once
+settled, the filter is skipped and the sound is untouched bit for bit - which
+is why every location without a barrier renders exactly as before.
+THE PRESETS are the heard-from-inside built-ins in AcousticLocations.cs
+(appended after the earlier built-ins; also listed in
+AcousticLocations.HeardFromInside), each built by BuildHeard from a physical room
+for the LISTENER'S space plus a barrier whose cutoff, slope, drop and resonance
+were CHOSEN HERE by ear and from general acoustics knowledge (the mass law:
+heavier barriers cut more), with every choice commented beside its value. The
+womb, the egg, the helmet and the head under water are artistic approximations,
+and no built-in adds a sound of its own. Persistence: a barrier is written as an
+optional "barrier" object only when present, so locations without one save
+exactly as before and older files load as "no barrier". AcousticBarrierTests,
+and barrier cases in the processor, location, registry, JSON, modifier, scene and
+sample-provider tests, fence it.
+
+
+THE SOFA ADD-ON AND ITS HDF5 READER
+===================================
+src/CodeBrix.Audio.Sofa is the fifth package: measured HRTFs from SOFA (AES69)
+SimpleFreeFieldHRIR files, implementing Core's public HRTF seam - so a SofaHrtf
+works wherever Core takes a head model: both headphone scene modes, Ambisonic
+playback and surround to headphones (SofaHrtfVirtualSpeakerTests drives all of
+them through the public seam). It is shaped
+exactly like ModestSynth and MidiConnect: own csproj, InternalsVisibleTo.cs
+(granting its test project), its own README.md and AGENT-README.txt packed in
+place of the root pair, an ordinary ProjectReference to CodeBrix.Audio so pack
+emits a real dependency on Core at the shared version, and GeneratePackageOnBuild
+with the same pack-time switch-off as the other packable projects. Its rendering
+carries a small real FFT of its own (Internal/Rendering/RealFft) with every
+table precomputed: the per-block transforms of a partitioned HRIR convolution
+dominated a source's cost through Core's FftProcessor, which recomputes its
+twiddles on every transform.
+
+THE HDF5 SUBSET (Internal/Hdf5), written from the published HDF5 File Format
+Specification, covers what the MATLAB/Octave, Python and netCDF-C SOFA writers
+produce: superblock versions 0 to 3; object headers v1 and v2 with continuation
+chunks; groups as symbol tables (v1 B-tree and local heap), compact link
+messages, or dense storage (fractal heap with a v2 B-tree name index);
+attributes, compact and dense; fixed-point, floating-point and string datatypes,
+fixed-length and variable-length (through the global heap); dataspaces; compact,
+contiguous and chunked layouts, the chunks indexed by a v1 B-tree, a single
+chunk, an implicit index, a fixed array or a v2 B-tree; and the deflate
+(System.IO.Compression), shuffle and Fletcher32 filters. netCDF-4 conventions are
+read as SOFA needs them. Hdf5Limits caps every size and count read from a file
+before it is used, so a hostile file cannot make the reader allocate without
+bound or walk for ever.
+
+ANYTHING ELSE THROWS SofaHdf5NotSupportedException, whose message is "HDF5
+feature not supported: <feature> on <where>" and whose Feature property names it
+exactly - for example the extensible-array chunk index, a virtual dataset
+layout, external raw storage, a filter other than the three above, soft and
+external links, shared object-header messages in the shared-message heap,
+non-IEEE or VAX floating point, or an unknown message version. Damaged or
+truncated structures throw SofaHdf5FormatException; valid HDF5 that is not
+usable SOFA (another convention, a missing variable, R other than 2) throws
+SofaFormatException.
+
+TO EXTEND IT when a real file needs a feature: find the throw site naming that
+feature (each one is a single line in Internal/Hdf5), implement the structure
+from the specification - never from another HDF5 library's source - and add
+BOTH a synthetic fixture for it (the test project's Fixtures/Hdf5TestWriter
+writes HDF5 from scratch; extend it to produce the new structure, with known
+contents the reader must return exactly) AND, where one exists, a real file in
+the corpus with its line in Downloaded/sofa-corpus/README.txt. The synthetic
+writer shares our reading of the specification, so it cannot catch a misreading
+on its own: the real-file corpus (CODEBRIX_AUDIO_SOFA_CORPUS - see CORPORA NEVER
+ENTER THE REPOSITORY) is the independent check, and its files' facts were
+cross-checked against an independent decoder outside the repository.
+
+NO DATA SHIPS. The package must never carry a SOFA file, an impulse response or
+an HRTF table; the corpus stays in the git-ignored Downloaded/ folder, and the
+add-on's own docs tell developers to check every file's licence.
+
+
+PLANNED ENHANCEMENT: GEOMETRIC ACOUSTICS
+========================================
+NOT BUILT. Recorded here so that it is not lost; build it only when asked.
+
+THE GAP. A spatial scene knows where the listener and the emitters are, but not
+what stands between them or around them. Occlusion is a number the application
+supplies (VolumetricOcclusion only helps it ask its own ray test), and an
+acoustic location's early reflections come from a box room of uniform surfaces.
+That covers the common cases, but a full GEOMETRIC ACOUSTICS engine would add:
+
+  - SCENE GEOMETRY: meshes the application hands over - static, instanced and
+    moving objects - each surface carrying an AcousticMaterial;
+  - REFLECTIONS AND REVERB COMPUTED FROM THAT GEOMETRY by tracing sound rays
+    (or beams) from each source and the listener, in place of the box room and
+    the location's parametric tail where the geometry is known;
+  - OCCLUSION AND TRANSMISSION COMPUTED FROM THE GEOMETRY and its materials,
+    rather than supplied by the application;
+  - PROBES placed through a level, holding precomputed acoustic responses that
+    a moving listener interpolates between;
+  - BAKING: computing reflections, reverb and paths offline into those probes,
+    so that a complex level costs little at run time;
+  - PATHING: sound that reaches the listener AROUND corners and THROUGH
+    doorways rather than through walls, with the direction it arrives from,
+    and checks of which paths are valid as the geometry changes.
+
+NOTES FOR WHOEVER BUILDS IT:
+
+  - Additive, like everything before it: the box-room model, the parametric
+    locations and application-supplied occlusion stay as they are and remain
+    the defaults.
+  - It must stay managed C# on the CPU; nothing in this library depends on a
+    GPU or on vector-instruction selection, and a native ray tracer would be a
+    native dependency the licence bar and the native build policy both have to
+    approve first.
+  - The licence rules of WHAT MAY BE READ WHEN PORTING apply in full: published
+    techniques and documentation only, no code, constants or tables from any
+    engine.
+  - The seams to plug into already exist: per-emitter early reflections and
+    the shared per-location reverb bus in the scene, the occlusion and
+    transmission inputs on each emitter, and AcousticMaterial's three absorption
+    bands and scattering coefficient.
 
 
 NOTES
@@ -2816,6 +3690,13 @@ NOTES
     Android side is written against this contract but is NOT wired until a
     Core carrying the seam is published and that repository's Core pin is
     raised (its MAINTAINER-README says where the one-line registration goes).
+
+  - WaveFileWriter (NAudio-derived) wrote 32-bit WAVE_FORMAT_EXTENSIBLE files as
+    SILENCE: it wrote UInt16.MaxValue * (Int32)sample whatever the sub-format,
+    and the cast truncated every sample between -1 and 1 to zero. It now writes
+    IEEE float for the float sub-format and rounded, clamped 32-bit integers for
+    PCM; WaveFileWriterTests pins both. Multichannel float renders (a speaker
+    scene, an Ambisonic field) depend on it.
 
   - THE OPUS SPLIT IS THE FAMILY PRECEDENT. It is recorded in PURPOSE AND SCOPE
     above and in CodeBrix.Audio.Opus's own MAINTAINER-README.txt. Do not fold

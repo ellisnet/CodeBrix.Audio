@@ -866,8 +866,13 @@ public static class CompositionProjectManager
                     var value = prop.GetValue(effect);
                     if (value != null)
                     {
+                        // SerializeToNode, not JsonValue.Create(SerializeToElement(...)): a JsonValue cannot
+                        // hold an object or an array, so upstream's form threw for every such parameter -
+                        // a ParametricEqualizer's Bands, an AlgorithmicReverbModifier's Location saved by
+                        // value - and the parameter was silently dropped (a logged warning). Scalars come
+                        // out exactly as before.
                         var propTypeInfo = jsonOptions.GetTypeInfo(prop.PropertyType);
-                        parameters[prop.Name] = JsonValue.Create(JsonSerializer.SerializeToElement(value, propTypeInfo));
+                        parameters[prop.Name] = JsonSerializer.SerializeToNode(value, propTypeInfo);
                     }
                 }
                 catch (Exception ex)
@@ -961,8 +966,16 @@ public static class CompositionProjectManager
                     var parametersNode = effectData.Parameters.RootElement;
                     foreach (var propInfo in effectType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
                     {
+                        // SerializeEffects writes each parameter under its property name exactly as
+                        // declared (PascalCase - a JsonObject's keys are not run through the naming
+                        // policy), so that name is looked up first. Upstream looked up ONLY the
+                        // camelCase form, which never matched, so every saved effect parameter was
+                        // silently dropped on load and the effect came back at its defaults. The
+                        // camelCase form is kept as a fallback for hand-written files.
                         var propNameLower = char.ToLowerInvariant(propInfo.Name[0]) + propInfo.Name[1..];
-                        if (propInfo.CanWrite && parametersNode.TryGetProperty(propNameLower, out var jsonProp))
+                        if (propInfo.CanWrite &&
+                            (parametersNode.TryGetProperty(propInfo.Name, out var jsonProp) ||
+                             parametersNode.TryGetProperty(propNameLower, out jsonProp)))
                         {
                             try
                             {

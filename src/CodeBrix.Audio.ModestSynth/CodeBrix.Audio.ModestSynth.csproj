@@ -37,7 +37,8 @@
     <PackageIcon>icon-codebrix-128.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <Copyright>Copyright (c) 2026 Jeremy Ellis and contributors</Copyright>
-    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <!-- Off during `dotnet pack`, so that pack builds first; see CodeBrix.Audio.csproj. -->
+    <GeneratePackageOnBuild Condition="'$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
     <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
     <IsPackable>true</IsPackable>
     <PackageTags>audio;synth;synthesizer;oscillator;waveform;wavetable;additive;fm;polyblep;karplus-strong;pluck;noise;effects;phaser;bitcrusher;waveshaper;dsp;midi;CodeBrix</PackageTags>
