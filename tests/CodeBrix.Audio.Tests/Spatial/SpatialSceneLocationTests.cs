@@ -595,9 +595,12 @@ public class SpatialSceneLocationTests
         var left = SpatialSignals.Channel(RenderPinnedChanges(), 0);
 
         //Assert - the values recorded before fades in progress were carried over (that rework left a
-        // single, uninterrupted change bit-identical on the machine that recorded them).
+        // single, uninterrupted change bit-identical on the machine that recorded them). The total is
+        // fenced RELATIVELY, not against PinnedRender.SumTolerance: this is the one pinned render long
+        // enough, and offset enough, for one-ulp differences to accumulate rather than cancel. See
+        // PinnedRender.ShouldStillSumTo.
         CodeBrix.Audio.Tests.Synth.PinnedRender.ShouldStillRender(left, 4801, PinnedChangeValues);
-        CodeBrix.Audio.Tests.Synth.PinnedRender.Sum(left).Should().BeApproximately(PinnedChangeSum, CodeBrix.Audio.Tests.Synth.PinnedRender.SumTolerance);
+        CodeBrix.Audio.Tests.Synth.PinnedRender.ShouldStillSumTo(left, PinnedChangeSum);
     }
 
     private static readonly double[] PinnedChangeValues =
@@ -611,6 +614,10 @@ public class SpatialSceneLocationTests
         -0.46662062406539917d, 0.08404532074928284d, 0.08225318044424057d, 0.15281718969345093d, -0.219391867518425d,
     };
 
+    // About 1.95 of room, which is 3e-5 of the 64,992 this render sums to in magnitude. Measured on
+    // this render: one ulp on a single input sample moves the total by 0.044, and the libm spread
+    // between two machines by 0.119, while a 0.1% gain change moves it by 4.3 and one cent of detune
+    // by 45. See MAINTAINER-README, "PINNED RENDERS AND THE PLATFORM MATHS LIBRARY".
     private const double PinnedChangeSum = -3821.554937700261;
 
     private static float[] RenderPinnedChanges()

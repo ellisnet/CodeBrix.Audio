@@ -1021,6 +1021,12 @@ HOW THESE TESTS ARE FENCED NOW. Three mechanisms, in the order to reach for them
      whole render is kept alongside the samples, with its own looser tolerance,
      as aggregate cover over the frames not spot-checked.
 
+     THE SUM NEEDS TWO FENCES, not one, and which one a render wants depends on
+     its size. PinnedRender.SumTolerance, 1e-3 absolute, is right for the short,
+     nearly DC-free renders whose totals land around one. PinnedRender.
+     ShouldStillSumTo scales the fence with the render instead, for a long render
+     carrying a standing offset. See AND WHY THE SUM NEEDS TWO FENCES below.
+
   3. KEEP THE BIT-EXACT ASSERTIONS THAT ARE ACTUALLY BIT-EXACT. Two renders on
      one machine must still agree exactly - SfzRenderRegressionTests still opens
      with first.Should().Equal(second), and that is not a candidate for a
@@ -1045,6 +1051,77 @@ The fence was checked in both directions, which is the part worth repeating if
 the tolerance is ever changed: a 0.5% gain change injected into SfzVoice makes
 all three pinned tests fail, and a 0.01% change - 1.1e-5, inside the tolerance -
 correctly does not.
+
+AND WHY THE SUM NEEDS TWO FENCES
+--------------------------------
+THE SUM'S ABSOLUTE TOLERANCE DOES NOT SURVIVE A LONG RENDER. 1e-3 on a total
+works because the totals it was written for are of order one: those renders are
+short, their sample errors carry opposite signs and cancel, and the total barely
+moves. Nothing about that reasoning holds for a render whose total is thousands.
+
+an_uninterrupted_location_change_still_renders_its_pinned_values, in
+SpatialSceneLocationTests, is the one pinned render of that shape: 168,000
+frames - 3.5 s at 48 kHz - carrying a small negative offset, summing to about
+-3,821 with 64,992 of signal magnitude behind it. The errors there accumulate IN
+STEP rather than cancelling, and 1e-3 on -3,821 is a demand for 2.6e-7 of
+relative precision: some 400 times tighter than the 1e-4 each individual sample
+is allowed, and two orders of magnitude BELOW the one-ulp noise floor the maths
+library guarantees. It is not a fence that can be passed on any machine. It was
+committed red and found red the next day, with every one of its 35 pinned
+samples passing.
+
+THE MEASUREMENTS, taken on that render the same way the 1e-4 above was taken.
+"sum" is what the total moves by, against the relative fence; "worst of 35" is
+the largest move at the frames ShouldStillRender actually reads, against
+SampleTolerance of 1e-4. The frames it does not read move further - up to 1.4e-4
+for the 0.01% row - and that is the whole reason a sum is kept at all:
+
+                                              sum       worst of 35
+    one ulp on ONE input sample              0.044         3.4e-5
+    the libm spread between two machines     0.119         4.9e-5
+    ------------------------------------------------ fence approx 1.95
+    0.01% gain change                        0.34          1.05e-4
+    0.1% gain change                         4.2           8.5e-4
+    0.5% change to one reverb send            9.1          1.6e-3
+    0.5% gain change                        21.9          4.4e-3
+    one cent of detune                      44.5          2.3e-1
+
+The first row is the one to understand. A SINGLE input sample moved by a SINGLE
+ulp - a relative change of 6e-8, in one sample of a 7,000-sample looped source -
+moves this render's total by 0.044, which is 44 times the absolute tolerance, and
+its worst sample by a third of the sample tolerance. The scene crossfades
+locations over a shared reverb, and the recursion carries a last bit rather than
+damping it; the amplification measured 570x by the time it reached a sample, and
+there is no reason to expect a bound. Any render with a reverb in it behaves this
+way. A pinned total is only safe where the total is small.
+
+HOW IT IS FENCED NOW. PinnedRender.ShouldStillSumTo takes the tolerance from the
+render itself: RelativeSumTolerance, 3e-5, times the sum of the sample
+magnitudes, floored at SumTolerance so a short render is never fenced tighter
+than before. On this render that is 1.9498 - 16 times the libm spread above it,
+and 2.2 times under the 0.1% gain change below it. Both margins are honest
+numbers and the lower one is thin.
+
+THE TWO FENCES TOGETHER, and where the thin edge really is. The sum cannot see a
+0.01% change here (0.34, inside 1.95); the samples can, but only just, at 1.05e-4
+against a tolerance of 1e-4. That 5% of margin is the one number in this section
+to be uneasy about, and it is thin for a reason worth knowing: the pinned samples
+have already spent half their 1e-4 budget - 4.9e-5 - on the libm spread before
+any defect arrives. From 0.1% upward both fences fail comfortably (2.2x on the
+sum, 8.5x on the samples), and a 0.5% change fails by an order of magnitude,
+which is the standard the 1e-4 above was set to. If this render ever needs to
+catch something subtler than 0.01% reliably, widen the sample coverage - pin more
+than 35 frames - rather than tighten either tolerance into the noise.
+
+The other seven pinned sums were left on the absolute tolerance. Widening the
+shared constant to fit this render would have blunted every one of them, and
+their totals - 1.19, 3.00, -0.31, -0.55, -1.45, 1.79, 135 and -28.7 - are all
+small enough that 1e-3 is still reachable and still meaningful.
+
+WHEN A NEW PINNED RENDER ARRIVES, look at its total before choosing. Of order
+one, and absolute is right. Far from one, and it wants ShouldStillSumTo - and
+measure the one-ulp row for it, because a reverb or a resonant filter in the path
+sets the noise floor, not the render's length alone.
 
 THE FIXTURES ARE LIBM-FREE. SfzTestInstruments.WriteSineWav no longer calls
 MathF.Sin. It computes the sine from a phase in REVOLUTIONS with a Taylor series,
