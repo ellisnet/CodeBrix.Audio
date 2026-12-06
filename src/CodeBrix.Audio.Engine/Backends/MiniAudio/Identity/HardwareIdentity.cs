@@ -12,19 +12,22 @@ namespace CodeBrix.Audio.Engine.Backends.MiniAudio.Identity;
 /// <param name="UsbProductId">The USB product id, or null.</param>
 /// <param name="UsbSerialNumber">The USB serial number string, or empty.</param>
 /// <param name="HardwarePath">The hardware's folder in the device tree, or empty.</param>
+/// <param name="BluetoothAddress">The Bluetooth device address, normalised (see
+/// <see cref="DeviceInfo.NormalizeBluetoothAddress"/>), or empty.</param>
 internal readonly record struct HardwareIdentity(
     DeviceTransport Transport,
     ushort? UsbVendorId,
     ushort? UsbProductId,
     string UsbSerialNumber,
-    string HardwarePath)
+    string HardwarePath,
+    string BluetoothAddress)
 {
     /// <summary>Nothing known.</summary>
-    public static HardwareIdentity Unknown { get; } = new(DeviceTransport.Unknown, null, null, string.Empty, string.Empty);
+    public static HardwareIdentity Unknown { get; } = new(DeviceTransport.Unknown, null, null, string.Empty, string.Empty, string.Empty);
 
     /// <summary>Whether anything at all is known.</summary>
     public bool IsKnown => Transport != DeviceTransport.Unknown || UsbVendorId.HasValue || UsbProductId.HasValue
-                           || UsbSerialNumber.Length > 0 || HardwarePath.Length > 0;
+                           || UsbSerialNumber.Length > 0 || HardwarePath.Length > 0 || BluetoothAddress.Length > 0;
 
     /// <summary>A copy of <paramref name="device"/> carrying this identity.</summary>
     public DeviceInfo ApplyTo(DeviceInfo device) => device with
@@ -33,7 +36,8 @@ internal readonly record struct HardwareIdentity(
         UsbVendorId = UsbVendorId,
         UsbProductId = UsbProductId,
         UsbSerialNumber = UsbSerialNumber,
-        HardwarePath = HardwarePath
+        HardwarePath = HardwarePath,
+        BluetoothAddress = BluetoothAddress
     };
 
     /// <summary>

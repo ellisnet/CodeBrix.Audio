@@ -69,6 +69,10 @@ public record struct DeviceInfo
 
     private readonly string _usbSerialNumber;
     private readonly string _hardwarePath;
+    private readonly string _bluetoothAddress;
+
+    // "00:1B:66:AB:CD:EF": six pairs of hexadecimal digits and five separators.
+    private const int BluetoothAddressLength = 17;
 
     /// <summary>
     /// How the device's hardware is attached (USB, PCI, Bluetooth...), or <see cref="DeviceTransport.Unknown"/>
@@ -76,8 +80,9 @@ public record struct DeviceInfo
     /// </summary>
     /// <remarks>
     /// This and the other hardware-identity members (<see cref="UsbVendorId"/>, <see cref="UsbProductId"/>,
-    /// <see cref="UsbSerialNumber"/>, <see cref="HardwarePath"/>) let an application recognise a particular piece
-    /// of hardware - a headset's own sound card, say - whatever its name and whichever port it is in. For the
+    /// <see cref="UsbSerialNumber"/>, <see cref="HardwarePath"/>, <see cref="BluetoothAddress"/>) let an application
+    /// recognise a particular piece of hardware - a headset's own sound card, or a pair of Bluetooth headphones,
+    /// say - whatever its name, whichever port it is in and however often it reconnects. For the
     /// miniaudio engine they are filled on Linux, for the <c>pulseaudio</c> backend (PulseAudio, and PipeWire
     /// through its PulseAudio server) from the sound server's own device properties and for the <c>alsa</c>
     /// backend from the sound card's entry in sysfs. On other platforms, for other backends, and for devices
@@ -138,6 +143,40 @@ public record struct DeviceInfo
     }
 
     /// <summary>
+    /// The Bluetooth device address of the device's hardware when it is a Bluetooth device, as six colon-separated
+    /// pairs of upper-case hexadecimal digits (for example <c>00:1B:66:AB:CD:EF</c>), or an empty string when it is
+    /// not one or the address is not known. Never null.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The operating system's own id for a Bluetooth device (<see cref="OsDeviceId"/>, and the engine's
+    /// <see cref="Id"/>) can change each time the device reconnects; its Bluetooth address does not, so this is
+    /// what to remember to find "my Bluetooth headphones" again. See <see cref="IsBluetoothDevice"/> and
+    /// <see cref="DeviceInfoExtensions.FindByBluetoothAddress"/> for finding a device by it.
+    /// </para>
+    /// <para>
+    /// A value given to this member is normalised with <see cref="NormalizeBluetoothAddress"/>: whatever case and
+    /// separator (<c>:</c> or <c>-</c>) the platform reports, the stored address is always in the form above, and
+    /// anything that is not a full, valid six-byte address is stored as an empty string. Some platforms hide all
+    /// or part of the address from applications - on Android, <c>AudioDeviceInfo.getAddress()</c> reports a masked
+    /// address such as <c>XX:XX:XX:XX:CD:EF</c> to an application without the <c>BLUETOOTH_CONNECT</c> permission
+    /// (and the full address with it), and other Android APIs report no address or a placeholder - and such a
+    /// value is never stored: the address is then simply unknown.
+    /// </para>
+    /// <para>
+    /// For the miniaudio engine it is filled on Linux for the <c>pulseaudio</c> backend (PulseAudio's Bluetooth
+    /// modules, and PipeWire through its PulseAudio server), from the sound server's own device properties. The
+    /// <c>alsa</c> backend does not list Bluetooth devices as sound cards and leaves it empty, as do the other
+    /// backends and platforms (see <see cref="Transport"/>).
+    /// </para>
+    /// </remarks>
+    public string BluetoothAddress
+    {
+        get => _bluetoothAddress ?? string.Empty;
+        init => _bluetoothAddress = NormalizeBluetoothAddress(value);
+    }
+
+    /// <summary>
     /// Whether the device's hardware is the USB device with the given vendor and product id.
     /// </summary>
     /// <param name="vendorId">The USB vendor id, for example <c>0x04e8</c>.</param>
@@ -146,4 +185,68 @@ public record struct DeviceInfo
     /// false otherwise, including when the identity is unknown.</returns>
     public bool IsUsbDevice(ushort vendorId, ushort productId) =>
         UsbVendorId == vendorId && UsbProductId == productId;
+
+    /// <summary>
+    /// Whether the device's hardware is the Bluetooth device with the given address.
+    /// </summary>
+    /// <param name="address">The Bluetooth device address, for example <c>00:1B:66:AB:CD:EF</c>; upper or lower
+    /// case, with <c>:</c> or <c>-</c> between the bytes.</param>
+    /// <returns>True when <see cref="BluetoothAddress"/> is known and is the same address; false otherwise,
+    /// including when the address is unknown or <paramref name="address"/> is not a full, valid address (see
+    /// <see cref="NormalizeBluetoothAddress"/>).</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="address"/> is null.</exception>
+    public bool IsBluetoothDevice(string address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        return MatchesBluetoothAddress(NormalizeBluetoothAddress(address));
+    }
+
+    /// <summary>
+    /// The Bluetooth device address in <paramref name="address"/> in the one form <see cref="BluetoothAddress"/>
+    /// uses - six colon-separated pairs of upper-case hexadecimal digits, for example <c>00:1B:66:AB:CD:EF</c> -
+    /// or an empty string when it is not a full, valid address.
+    /// </summary>
+    /// <param name="address">An address as a platform reports it: six pairs of hexadecimal digits in either case,
+    /// separated all by <c>:</c> or all by <c>-</c>, with surrounding white space ignored. May be null.</param>
+    /// <returns>The normalised address, or an empty string (never null) when <paramref name="address"/> is null,
+    /// empty, masked (for example <c>XX:XX:XX:XX:CD:EF</c>), the wrong length, otherwise malformed, or one of the
+    /// values that stand for no address at all: <c>00:00:00:00:00:00</c>, <c>FF:FF:FF:FF:FF:FF</c>, and
+    /// <c>02:00:00:00:00:00</c>, the placeholder Android reports to applications that may not see real
+    /// addresses.</returns>
+    /// <remarks>
+    /// Public so that an engine or platform backend in another package normalises the addresses it reports in
+    /// exactly the same way; giving a raw address to <see cref="BluetoothAddress"/> normalises it already.
+    /// </remarks>
+    public static string NormalizeBluetoothAddress(string address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return string.Empty;
+        var text = address.AsSpan().Trim();
+        if (text.Length != BluetoothAddressLength) return string.Empty;
+
+        var separator = text[2];
+        if (separator is not (':' or '-')) return string.Empty;
+
+        Span<char> normalized = stackalloc char[BluetoothAddressLength];
+        for (var i = 0; i < BluetoothAddressLength; i++)
+        {
+            var c = text[i];
+            if (i % 3 == 2)
+            {
+                if (c != separator) return string.Empty;
+                normalized[i] = ':';
+            }
+            else
+            {
+                if (!char.IsAsciiHexDigit(c)) return string.Empty;
+                normalized[i] = char.ToUpperInvariant(c);
+            }
+        }
+
+        var result = new string(normalized);
+        return result is "00:00:00:00:00:00" or "FF:FF:FF:FF:FF:FF" or "02:00:00:00:00:00" ? string.Empty : result;
+    }
+
+    // True when the address is known and equals an already normalised address (an empty one never matches).
+    internal bool MatchesBluetoothAddress(string normalizedAddress) =>
+        normalizedAddress.Length > 0 && string.Equals(BluetoothAddress, normalizedAddress, StringComparison.Ordinal);
 }

@@ -277,7 +277,7 @@ system's DEFAULT playback device unless told otherwise. An application whose
 sound belongs on a particular piece of hardware - a VR headset's own
 headphones, a USB speaker, a game controller's audio - picks it like this:
 
-    using CodeBrix.Audio.Engine.Structs;   // DeviceInfo, FindByUsbId
+    using CodeBrix.Audio.Engine.Structs;   // DeviceInfo, FindByUsbId, FindByBluetoothAddress
     using CodeBrix.Audio.Wave;             // SharedAudioOutput
 
     // Once, at start-up, before anything plays:
@@ -310,7 +310,12 @@ engine.PlaybackDevices / engine.CaptureDevices also carries:
                                     string; "" when none or unknown (never null)
   HardwarePath     string           where the hardware sits in the OS device
                                     tree; "" when unknown (never null)
+  BluetoothAddress string           a Bluetooth device's address, always
+                                    "00:1B:66:AB:CD:EF" form (upper case,
+                                    colons); "" when not Bluetooth or unknown
+                                    (never null)
   IsUsbDevice(vendorId, productId)  true when both USB ids match
+  IsBluetoothDevice(address)        true when the known address matches
 
 and devices.FindByUsbId(vendorId, productId) (an extension on
 IEnumerable<DeviceInfo>) returns the first matching device or null. USB ids
@@ -324,6 +329,19 @@ tells them apart by port: on Linux it is the hardware's sysfs folder, e.g.
 /sys/devices/pci0000:00/0000:00:14.0/usb1/1-8/1-8.2 for a USB device, the
 same across reboots and re-plugging into the same port.
 
+BLUETOOTH. A Bluetooth device's OS id (OsDeviceId) can change every time it
+reconnects; its address does not, so remember the address:
+devices.FindByBluetoothAddress("00:1B:66:AB:CD:EF") returns the first match or
+null (also null while the device is disconnected). Addresses are compared
+case- and separator-insensitively (":" or "-"). Values given to
+BluetoothAddress are normalised by the public DeviceInfo.
+NormalizeBluetoothAddress(string), which returns "" for anything that is not a
+full valid six-byte address - so a masked address (Android without
+BLUETOOTH_CONNECT may report "XX:XX:XX:XX:CD:EF" or none) is never stored,
+nor are 00:00:00:00:00:00, FF:FF:FF:FF:FF:FF or Android's 02:00:00:00:00:00
+placeholder. A headset appears in both PlaybackDevices and CaptureDevices
+with the same address.
+
 WHERE IT COMES FROM, PER PLATFORM (the bundled MiniAudioEngine):
 
   Linux, pulseaudio backend (the default on PulseAudio and PipeWire desktops):
@@ -331,14 +349,19 @@ WHERE IT COMES FROM, PER PLATFORM (the bundled MiniAudioEngine):
       device.vendor.id, device.product.id), completed from the sound card's
       sysfs entry the server names (serial number, hardware path). A sink's
       MONITOR source is not hardware input and stays Unknown. Bluetooth
-      devices report Transport = Bluetooth and no USB ids.
+      devices report Transport = Bluetooth, no USB ids, and their
+      BluetoothAddress (api.bluez5.address on PipeWire, device.string on
+      PulseAudio, else the address in the bluez_* sink/source name).
   Linux, alsa backend: from sysfs for the card a PCM name names (hw:1,0,
       plughw:CARD=Audio,DEV=0, ...). Plugin names (default, pipewire,
-      sysdefault, null) name no hardware and stay Unknown.
+      sysdefault, null) name no hardware and stay Unknown. Bluetooth devices
+      are not ALSA sound cards here: no BluetoothAddress from this backend.
   Windows, macOS, other backends, other platforms: not filled - every device
       reports Transport = Unknown and no USB ids. Recognise devices there by
       OsDeviceId (below).
-  Android (CodeBrix.Audio.Android): not filled by that package.
+  Android (CodeBrix.Audio.Android): that package fills Transport from the
+      Android device type and the USB ids of a USB device it can match to an
+      attached USB audio device; see its own guide.
 
 Virtual devices (a null sink, a network sink, the default-device alias) are
 Unknown on every platform. Reading the identity never fails enumeration: what

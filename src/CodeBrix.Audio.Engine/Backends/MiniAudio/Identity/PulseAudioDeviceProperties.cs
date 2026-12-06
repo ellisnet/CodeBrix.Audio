@@ -7,7 +7,8 @@ namespace CodeBrix.Audio.Engine.Backends.MiniAudio.Identity;
 /// <summary>
 /// Asks the PulseAudio server (PulseAudio itself, or PipeWire's PulseAudio server) for the properties of its
 /// sinks and sources - the hardware identity it keeps for each one (<c>device.bus</c>, <c>device.vendor.id</c>,
-/// <c>device.product.id</c>, <c>sysfs.path</c>, <c>alsa.card</c>) - keyed by the sink or source name, which is
+/// <c>device.product.id</c>, <c>sysfs.path</c>, <c>alsa.card</c>, and for a Bluetooth device its address) - keyed by
+/// the sink or source name, which is
 /// what the miniaudio <c>pulseaudio</c> backend reports as a device's operating-system id.
 /// </summary>
 /// <remarks>
@@ -38,7 +39,12 @@ internal static unsafe class PulseAudioDeviceProperties
         "device.product.id",
         "sysfs.path",
         "alsa.card",
-        "api.alsa.card"
+        "api.alsa.card",
+        // Bluetooth: "bluez" (PulseAudio) or "bluez5" (PipeWire), and the device address - PipeWire's own
+        // property, or PulseAudio's device.string, which its Bluetooth modules set to the address.
+        "device.api",
+        "api.bluez5.address",
+        "device.string"
     ];
 
     private static readonly string[] LibraryNames = ["libpulse.so.0", "libpulse.so"];

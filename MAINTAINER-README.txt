@@ -3067,6 +3067,15 @@ vendoring and those made since, recorded here for provenance:
      unknown, backing fields read through "?? string.Empty" so default(DeviceInfo)
      and DeviceInfos built by other engines - the Android one - are unknown
      too) and IsUsbDevice; DeviceInfoExtensions.FindByUsbId searches a list.
+     BluetoothAddress (never null, same backing-field pattern) is stored only
+     in normalised "00:1B:66:AB:CD:EF" form: its init accessor runs the
+     public static DeviceInfo.NormalizeBluetoothAddress (public so the
+     Android backend in its own repository normalises identically), which
+     gives "" for anything but a full valid address (masked "XX:..."
+     addresses, wrong length, mixed separators, all-zero, broadcast, Android's
+     02:00:00:00:00:00 placeholder). IsBluetoothDevice(address) and
+     DeviceInfoExtensions.FindByBluetoothAddress normalise the argument the
+     same way (null throws, invalid never matches).
      miniaudio's ma_device_info has no such identity, so it is read in managed
      code after enumeration (MiniAudioEngine.UpdateAudioDevicesInfo ->
      Backends/MiniAudio/Identity/LinuxDeviceIdentity.Fill), Linux only and
@@ -3076,8 +3085,16 @@ vendoring and those made since, recorded here for provenance:
          client connection (libpulse.so.0 via NativeLibrary + function
          pointers, a private pa_mainloop, 2 s timeout) and reads each
          sink/source's proplist (device.bus, device.vendor.id,
-         device.product.id, sysfs.path, alsa.card / api.alsa.card); monitor
-         sources are skipped. The serial number and hardware path come from
+         device.product.id, sysfs.path, alsa.card / api.alsa.card, and for
+         Bluetooth device.api, api.bluez5.address, device.string); monitor
+         sources are skipped. Bluetooth is recognised by device.bus
+         "bluetooth", device.api "bluez"/"bluez5" or a valid
+         api.bluez5.address; its address comes from api.bluez5.address
+         (PipeWire's node property; WirePlumber's bluez.lua also builds
+         node.name "bluez_output.<address with _>.<id>" from it), else
+         device.string (PulseAudio's module-bluez5-device sets it to the
+         address on the card, and sinks/sources inherit the card proplist),
+         else the address inside a bluez_* sink/source name. The serial number and hardware path come from
          the card's sysfs entry. No native change: miniaudio only exposes a
          device's name and id, and the codebrix_miniaudio binary is untouched.
          RE-CHECK the DeviceInfoHead prefix (pa_sink_info / pa_source_info up to
@@ -3087,7 +3104,8 @@ vendoring and those made since, recorded here for provenance:
        - alsa backend: LinuxSoundCardSysfs maps the PCM name (hw:N,M,
          CARD=id) to /sys/class/sound/cardN and reads the hardware device
          (<device>/sound/cardN), its subsystem link, and for USB the USB
-         device's idVendor / idProduct / serial.
+         device's idVendor / idProduct / serial. No Bluetooth address (BlueZ
+         ALSA devices are out of scope).
      Windows (WASAPI), macOS (CoreAudio) and the other backends are NOT filled:
      doing so needs SetupAPI/CfgMgr and IOKit lookups that cannot be verified
      on the Linux development machine. SharedAudioOutput.UsePlaybackDeviceSelector

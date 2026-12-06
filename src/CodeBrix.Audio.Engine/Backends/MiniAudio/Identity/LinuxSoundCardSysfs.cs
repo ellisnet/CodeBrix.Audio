@@ -58,16 +58,17 @@ internal static class LinuxSoundCardSysfs
                 // USB device itself, its parent folder (1-8.2).
                 var usbDevice = File.Exists(Path.Combine(device, "idVendor")) ? device : Path.GetDirectoryName(device);
                 if (string.IsNullOrEmpty(usbDevice) || !File.Exists(Path.Combine(usbDevice, "idVendor")))
-                    return new HardwareIdentity(DeviceTransport.Usb, null, null, string.Empty, device);
+                    return new HardwareIdentity(DeviceTransport.Usb, null, null, string.Empty, device, string.Empty);
                 return new HardwareIdentity(
                     DeviceTransport.Usb,
                     HardwareIdentity.ParseHexId(ReadValue(usbDevice, "idVendor")),
                     HardwareIdentity.ParseHexId(ReadValue(usbDevice, "idProduct")),
                     ReadValue(usbDevice, "serial"),
-                    usbDevice);
+                    usbDevice,
+                    string.Empty);
 
             default:
-                return new HardwareIdentity(transport, null, null, string.Empty, device);
+                return new HardwareIdentity(transport, null, null, string.Empty, device, string.Empty);
         }
     }
 

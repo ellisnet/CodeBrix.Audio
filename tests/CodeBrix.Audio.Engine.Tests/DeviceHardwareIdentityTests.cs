@@ -18,7 +18,8 @@ namespace CodeBrix.Audio.Engine.Tests;
 /// <summary>
 /// Tests for the hardware identity of enumerated devices (<see cref="DeviceInfo.Transport"/>,
 /// <see cref="DeviceInfo.UsbVendorId"/>, <see cref="DeviceInfo.UsbProductId"/>, <see cref="DeviceInfo.UsbSerialNumber"/>,
-/// <see cref="DeviceInfo.HardwarePath"/>), <see cref="DeviceInfoExtensions.FindByUsbId"/> and the Linux readers
+/// <see cref="DeviceInfo.HardwarePath"/>, <see cref="DeviceInfo.BluetoothAddress"/>), <see cref="DeviceInfoExtensions.FindByUsbId"/>,
+/// <see cref="DeviceInfoExtensions.FindByBluetoothAddress"/> and the Linux readers
 /// behind them. The readers run against a fixture sysfs tree and fixture sound-server properties, so no device and
 /// no particular hardware is needed; the one test that enumerates real devices opens none and asserts only rules
 /// every device must follow.
@@ -42,6 +43,8 @@ public class DeviceHardwareIdentityTests
         device.UsbSerialNumber.Should().Be(string.Empty);
         device.HardwarePath.Should().Be(string.Empty);
         device.IsUsbDevice(0x04e8, 0x7083).Should().BeFalse();
+        device.BluetoothAddress.Should().Be(string.Empty);
+        device.IsBluetoothDevice("C8:7B:23:09:CF:26").Should().BeFalse();
     }
 
     [Fact]
@@ -65,6 +68,94 @@ public class DeviceHardwareIdentityTests
         found.Value.Name.Should().Be("headset");
         absent.HasValue.Should().BeFalse();
         Assert.Throws<ArgumentNullException>(() => ((IEnumerable<DeviceInfo>)null).FindByUsbId(1, 2));
+    }
+
+    [Theory]
+    [InlineData("C8:7B:23:09:CF:26", "C8:7B:23:09:CF:26")]
+    [InlineData("c8:7b:23:09:cf:26", "C8:7B:23:09:CF:26")]
+    [InlineData("C8-7B-23-09-CF-26", "C8:7B:23:09:CF:26")]
+    [InlineData("c8-7B-23-09-cF-26", "C8:7B:23:09:CF:26")]
+    [InlineData("  00:1b:66:ab:cd:ef\n", "00:1B:66:AB:CD:EF")]
+    public void NormalizeBluetoothAddress_returns_upper_case_colon_separated_addresses(string address, string expected) =>
+        DeviceInfo.NormalizeBluetoothAddress(address).Should().Be(expected);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("XX:XX:XX:XX:CF:26")]          // Android without BLUETOOTH_CONNECT
+    [InlineData("C8:7B:23:09:CF")]             // too short
+    [InlineData("C8:7B:23:09:CF:26:00")]       // too long
+    [InlineData("C87B2309CF26")]               // no separators
+    [InlineData("C8:7B-23:09:CF:26")]          // mixed separators
+    [InlineData("C8_7B_23_09_CF_26")]          // not a separator platforms report
+    [InlineData("C8:7B:23:09:CF:2G")]          // not hexadecimal
+    [InlineData("C87:B2:30:9C:F2:6")]          // misplaced separators
+    [InlineData("00:00:00:00:00:00")]
+    [InlineData("FF:FF:FF:FF:FF:FF")]
+    [InlineData("02:00:00:00:00:00")]          // Android's placeholder
+    public void NormalizeBluetoothAddress_returns_empty_for_anything_but_a_full_valid_address(string address) =>
+        DeviceInfo.NormalizeBluetoothAddress(address).Should().Be(string.Empty);
+
+    [Fact]
+    public void BluetoothAddress_stores_only_a_normalised_full_address()
+    {
+        //Arrange / Act
+        var lowerCase = new DeviceInfo { BluetoothAddress = "c8-7b-23-09-cf-26" };
+        var masked = new DeviceInfo { BluetoothAddress = "XX:XX:XX:XX:CF:26" };
+        var cleared = lowerCase with { BluetoothAddress = null };
+
+        //Assert
+        lowerCase.BluetoothAddress.Should().Be("C8:7B:23:09:CF:26");
+        masked.BluetoothAddress.Should().Be(string.Empty);
+        cleared.BluetoothAddress.Should().Be(string.Empty);
+    }
+
+    [Fact]
+    public void IsBluetoothDevice_matches_the_address_whatever_its_case_and_separator()
+    {
+        //Arrange
+        var headphones = new DeviceInfo { Transport = DeviceTransport.Bluetooth, BluetoothAddress = "C8:7B:23:09:CF:26" };
+        var unknown = new DeviceInfo { Transport = DeviceTransport.Bluetooth, BluetoothAddress = "XX:XX:XX:XX:CF:26" };
+
+        //Act / Assert
+        headphones.IsBluetoothDevice("C8:7B:23:09:CF:26").Should().BeTrue();
+        headphones.IsBluetoothDevice("c8-7b-23-09-cf-26").Should().BeTrue();
+        headphones.IsBluetoothDevice("C8:7B:23:09:CF:27").Should().BeFalse();
+        headphones.IsBluetoothDevice("XX:XX:XX:XX:CF:26").Should().BeFalse();
+        headphones.IsBluetoothDevice(string.Empty).Should().BeFalse();
+        unknown.IsBluetoothDevice("XX:XX:XX:XX:CF:26").Should().BeFalse();
+        unknown.IsBluetoothDevice("C8:7B:23:09:CF:26").Should().BeFalse();
+        Assert.Throws<ArgumentNullException>(() => headphones.IsBluetoothDevice(null));
+    }
+
+    [Fact]
+    public void FindByBluetoothAddress_returns_the_first_device_with_the_address_or_null()
+    {
+        //Arrange
+        var devices = new[]
+        {
+            new DeviceInfo { Name = "built-in", Transport = DeviceTransport.Pci },
+            new DeviceInfo { Name = "unknown address", Transport = DeviceTransport.Bluetooth },
+            new DeviceInfo { Name = "speaker", Transport = DeviceTransport.Bluetooth, BluetoothAddress = "00:1B:66:AB:CD:EF" },
+            new DeviceInfo { Name = "headphones", Transport = DeviceTransport.Bluetooth, BluetoothAddress = "C8:7B:23:09:CF:26" },
+            new DeviceInfo { Name = "headphones again", Transport = DeviceTransport.Bluetooth, BluetoothAddress = "C8:7B:23:09:CF:26" }
+        };
+
+        //Act
+        var found = devices.FindByBluetoothAddress("c8-7b-23-09-cf-26");
+        var absent = devices.FindByBluetoothAddress("C8:7B:23:09:CF:27");
+        var invalid = devices.FindByBluetoothAddress("XX:XX:XX:XX:CF:26");
+        var empty = devices.FindByBluetoothAddress(string.Empty);
+
+        //Assert
+        found.HasValue.Should().BeTrue();
+        found.Value.Name.Should().Be("headphones");
+        absent.HasValue.Should().BeFalse();
+        invalid.HasValue.Should().BeFalse();
+        empty.HasValue.Should().BeFalse();
+        Assert.Throws<ArgumentNullException>(() => ((IEnumerable<DeviceInfo>)null).FindByBluetoothAddress("C8:7B:23:09:CF:26"));
+        Assert.Throws<ArgumentNullException>(() => devices.FindByBluetoothAddress(null));
     }
 
     [Theory]
@@ -150,6 +241,7 @@ public class DeviceHardwareIdentityTests
         identity.UsbProductId.Should().BeNull();
         identity.UsbSerialNumber.Should().Be(string.Empty);
         identity.HardwarePath.Should().Be(sysfs.PathOf("/devices/pci0000:00/0000:00:1f.3"));
+        identity.BluetoothAddress.Should().Be(string.Empty);
     }
 
     [Fact]
@@ -278,6 +370,102 @@ public class DeviceHardwareIdentityTests
         identity.Transport.Should().Be(DeviceTransport.Bluetooth);
         identity.UsbVendorId.Should().BeNull();
         identity.HardwarePath.Should().Be(string.Empty);
+        identity.BluetoothAddress.Should().Be(string.Empty);
+    }
+
+    [Fact]
+    public void FillFromPulse_reads_the_bluetooth_address_of_pipewire_and_pulseaudio_devices()
+    {
+        //Arrange - PipeWire's PulseAudio server names the node after api.bluez5.address and may carry no device.bus;
+        // PulseAudio's bluez5 modules set device.bus, device.api "bluez" and device.string to the address.
+        const string pipeWireSink = "bluez_output.C8_7B_23_09_CF_26.1";
+        const string pulseSink = "bluez_sink.00_1B_66_AB_CD_EF.a2dp_sink";
+        var properties = new Dictionary<string, Dictionary<string, string>>
+        {
+            [pipeWireSink] = new()
+            {
+                ["device.api"] = "bluez5",
+                ["api.bluez5.address"] = "C8:7B:23:09:CF:26"
+            },
+            [pulseSink] = new()
+            {
+                ["device.bus"] = "bluetooth",
+                ["device.api"] = "bluez",
+                ["device.string"] = "00:1b:66:ab:cd:ef"
+            }
+        };
+        var devices = new[] { PulseDevice(pipeWireSink), PulseDevice(pulseSink) };
+
+        //Act
+        LinuxDeviceIdentity.FillFromPulse(devices, properties, "/nonexistent-sysfs-root");
+
+        //Assert
+        devices[0].Transport.Should().Be(DeviceTransport.Bluetooth);
+        devices[0].BluetoothAddress.Should().Be("C8:7B:23:09:CF:26");
+        devices[1].Transport.Should().Be(DeviceTransport.Bluetooth);
+        devices[1].BluetoothAddress.Should().Be("00:1B:66:AB:CD:EF");
+        devices.FindByBluetoothAddress("c8:7b:23:09:cf:26").Value.OsDeviceId.Should().Be(pipeWireSink);
+    }
+
+    [Theory]
+    [InlineData("bluez_output.C8_7B_23_09_CF_26.1", "C8:7B:23:09:CF:26")]
+    [InlineData("bluez_input.C8_7B_23_09_CF_26.0", "C8:7B:23:09:CF:26")]
+    [InlineData("bluez_output_internal.C8_7B_23_09_CF_26.2", "C8:7B:23:09:CF:26")]
+    [InlineData("bluez_sink.c8_7b_23_09_cf_26.a2dp_sink", "C8:7B:23:09:CF:26")]
+    [InlineData("bluez_output.bluez_card_Headphones.1", "")]   // node named after device.name: no address
+    [InlineData("alsa_output.pci-0000_00_1f.3.analog-stereo", "")]
+    [InlineData("", "")]
+    public void FromPulseProperties_falls_back_to_the_address_in_a_bluetooth_device_name(string name, string expected)
+    {
+        //Arrange
+        var properties = new Dictionary<string, string> { ["device.bus"] = "bluetooth" };
+
+        //Act
+        var identity = LinuxDeviceIdentity.FromPulseProperties(properties, "/nonexistent-sysfs-root", name);
+
+        //Assert
+        identity.Transport.Should().Be(DeviceTransport.Bluetooth);
+        identity.BluetoothAddress.Should().Be(expected);
+    }
+
+    [Fact]
+    public void FromPulseProperties_prefers_the_address_property_and_skips_invalid_values()
+    {
+        //Arrange
+        var properties = new Dictionary<string, string>
+        {
+            ["device.bus"] = "bluetooth",
+            ["api.bluez5.address"] = "not an address",
+            ["device.string"] = "C8:7B:23:09:CF:26"
+        };
+
+        //Act
+        var identity = LinuxDeviceIdentity.FromPulseProperties(properties, "/nonexistent-sysfs-root",
+            "bluez_output.00_1B_66_AB_CD_EF.1");
+
+        //Assert
+        identity.BluetoothAddress.Should().Be("C8:7B:23:09:CF:26");
+    }
+
+    [Fact]
+    public void FromPulseProperties_never_reads_a_bluetooth_address_for_other_hardware()
+    {
+        //Arrange - an ALSA sink's device.string is its card, and a name could look like anything
+        using var sysfs = FixtureSysfs.Create();
+        var properties = new Dictionary<string, string>
+        {
+            ["device.bus"] = "pci",
+            ["device.api"] = "alsa",
+            ["device.string"] = "C8:7B:23:09:CF:26",
+            ["sysfs.path"] = PciCardSysfsPath
+        };
+
+        //Act
+        var identity = LinuxDeviceIdentity.FromPulseProperties(properties, sysfs.Root, "bluez_output.C8_7B_23_09_CF_26.1");
+
+        //Assert
+        identity.Transport.Should().Be(DeviceTransport.Pci);
+        identity.BluetoothAddress.Should().Be(string.Empty);
     }
 
     [Fact]
@@ -320,9 +508,13 @@ public class DeviceHardwareIdentityTests
         foreach (var device in engine.PlaybackDevices.Concat(engine.CaptureDevices))
         {
             output?.WriteLine($"  {device.OsDeviceId}: {device.Transport} usb={device.UsbVendorId:x4}:{device.UsbProductId:x4} " +
-                              $"serial={(device.UsbSerialNumber.Length > 0 ? "(present)" : "")} path={device.HardwarePath}");
+                              $"serial={(device.UsbSerialNumber.Length > 0 ? "(present)" : "")} path={device.HardwarePath} " +
+                              $"bluetooth={device.BluetoothAddress}");
             device.UsbSerialNumber.Should().NotBeNull();
             device.HardwarePath.Should().NotBeNull();
+            device.BluetoothAddress.Should().NotBeNull();
+            if (device.BluetoothAddress.Length > 0)
+                device.Transport.Should().Be(DeviceTransport.Bluetooth);
             if (device.UsbVendorId.HasValue || device.UsbProductId.HasValue || device.UsbSerialNumber.Length > 0)
                 device.Transport.Should().Be(DeviceTransport.Usb);
             if (device.HardwarePath.Length > 0)

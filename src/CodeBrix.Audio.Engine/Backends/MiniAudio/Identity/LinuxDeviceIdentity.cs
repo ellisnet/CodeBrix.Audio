@@ -8,7 +8,7 @@ namespace CodeBrix.Audio.Engine.Backends.MiniAudio.Identity;
 /// <summary>
 /// Fills the hardware-identity members of <see cref="DeviceInfo"/> (<see cref="DeviceInfo.Transport"/>,
 /// <see cref="DeviceInfo.UsbVendorId"/>, <see cref="DeviceInfo.UsbProductId"/>, <see cref="DeviceInfo.UsbSerialNumber"/>,
-/// <see cref="DeviceInfo.HardwarePath"/>) for the miniaudio engine on Linux.
+/// <see cref="DeviceInfo.HardwarePath"/>, <see cref="DeviceInfo.BluetoothAddress"/>) for the miniaudio engine on Linux.
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
@@ -17,11 +17,14 @@ namespace CodeBrix.Audio.Engine.Backends.MiniAudio.Identity;
 /// (<see cref="PulseAudioDeviceProperties"/>): <c>device.bus</c> gives the transport, <c>device.vendor.id</c> and
 /// <c>device.product.id</c> the USB ids of a USB device. The serial number and the hardware path, which the server
 /// does not carry as such, come from the sound card's sysfs entry the server names (<c>sysfs.path</c>, else its
-/// <c>alsa.card</c>).</description></item>
+/// <c>alsa.card</c>). A Bluetooth device (<c>device.bus</c> <c>bluetooth</c>, or <c>device.api</c> <c>bluez</c> /
+/// <c>bluez5</c>) has no sound card; its address comes from <c>api.bluez5.address</c> (PipeWire), else
+/// <c>device.string</c> (PulseAudio), else the sink or source name, which both servers build from it
+/// (<c>bluez_output.00_1B_66_AB_CD_EF.1</c>, <c>bluez_sink.00_1B_66_AB_CD_EF.a2dp_sink</c>).</description></item>
 /// <item><description><c>alsa</c> backend: the device's operating-system id is an ALSA PCM name; the card it names
 /// (<c>hw:N,M</c>, <c>plughw:CARD=id,DEV=M</c>...) is read from sysfs (<see cref="LinuxSoundCardSysfs"/>), which is
 /// where ALSA's own card information lives. Plugin names (<c>default</c>, <c>pipewire</c>...) name no card and stay
-/// unknown.</description></item>
+/// unknown; Bluetooth devices are not ALSA sound cards, so no Bluetooth address is filled here.</description></item>
 /// </list>
 /// Every other backend, and every other platform, leaves the members unknown. Best effort: nothing here throws,
 /// and a device whose identity cannot be read is left as it was enumerated.
@@ -68,7 +71,7 @@ internal static class LinuxDeviceIdentity
         {
             var name = devices[i].OsDeviceId;
             if (string.IsNullOrEmpty(name) || !properties.TryGetValue(name, out var deviceProperties)) continue;
-            var identity = FromPulseProperties(deviceProperties, sysRoot);
+            var identity = FromPulseProperties(deviceProperties, sysRoot, name);
             if (identity.IsKnown) devices[i] = identity.ApplyTo(devices[i]);
         }
     }
@@ -97,9 +100,14 @@ internal static class LinuxDeviceIdentity
 
     /// <summary>
     /// The identity a sink's or source's properties give: the server's own <c>device.bus</c> and USB ids first,
-    /// completed (serial number, hardware path) from the card's sysfs entry.
+    /// completed (serial number, hardware path) from the card's sysfs entry; for a Bluetooth device, its address.
     /// </summary>
-    public static HardwareIdentity FromPulseProperties(IReadOnlyDictionary<string, string> properties, string sysRoot)
+    /// <param name="properties">The sink's or source's properties.</param>
+    /// <param name="sysRoot">The root of the sysfs tree.</param>
+    /// <param name="deviceName">The sink or source name, the last place a Bluetooth address is looked for; empty
+    /// when not known.</param>
+    public static HardwareIdentity FromPulseProperties(IReadOnlyDictionary<string, string> properties, string sysRoot,
+        string deviceName = "")
     {
         var card = HardwareIdentity.Unknown;
         if (properties.TryGetValue("sysfs.path", out var sysfsPath))
@@ -115,6 +123,7 @@ internal static class LinuxDeviceIdentity
 
         properties.TryGetValue("device.bus", out var bus);
         var transport = HardwareIdentity.TransportFromBusName(bus ?? string.Empty);
+        if (transport == DeviceTransport.Unknown && IsBluetoothApi(properties)) transport = DeviceTransport.Bluetooth;
         if (transport == DeviceTransport.Unknown) transport = card.Transport;
         if (transport == DeviceTransport.Unknown) return HardwareIdentity.Unknown;
 
@@ -137,8 +146,38 @@ internal static class LinuxDeviceIdentity
             vendor,
             product,
             sameHardware ? card.UsbSerialNumber : string.Empty,
-            sameHardware ? card.HardwarePath : string.Empty);
+            sameHardware ? card.HardwarePath : string.Empty,
+            transport == DeviceTransport.Bluetooth ? BluetoothAddress(properties, deviceName) : string.Empty);
     }
+
+    // Whether the sink or source belongs to the server's Bluetooth support: PulseAudio's bluez5 modules set
+    // device.api "bluez", PipeWire "bluez5" and api.bluez5.address on each Bluetooth node.
+    private static bool IsBluetoothApi(IReadOnlyDictionary<string, string> properties) =>
+        (properties.TryGetValue("device.api", out var api)
+         && (api.Equals("bluez", StringComparison.OrdinalIgnoreCase) || api.Equals("bluez5", StringComparison.OrdinalIgnoreCase)))
+        || (properties.TryGetValue("api.bluez5.address", out var address)
+            && DeviceInfo.NormalizeBluetoothAddress(address).Length > 0);
+
+    /// <summary>
+    /// The normalised address of a Bluetooth sink or source, or empty: PipeWire's <c>api.bluez5.address</c>, else
+    /// PulseAudio's <c>device.string</c>, else the address both servers put in the name, with <c>_</c> for
+    /// <c>:</c> (<c>bluez_output.00_1B_66_AB_CD_EF.1</c>, <c>bluez_sink.00_1B_66_AB_CD_EF.a2dp_sink</c>).
+    /// </summary>
+    internal static string BluetoothAddress(IReadOnlyDictionary<string, string> properties, string deviceName)
+    {
+        foreach (var key in BluetoothAddressKeys)
+        {
+            if (!properties.TryGetValue(key, out var value)) continue;
+            var address = DeviceInfo.NormalizeBluetoothAddress(value);
+            if (address.Length > 0) return address;
+        }
+
+        if (string.IsNullOrEmpty(deviceName) || !deviceName.StartsWith("bluez_", StringComparison.Ordinal)) return string.Empty;
+        var parts = deviceName.Split('.');
+        return parts.Length < 2 ? string.Empty : DeviceInfo.NormalizeBluetoothAddress(parts[1].Replace('_', ':'));
+    }
+
+    private static readonly string[] BluetoothAddressKeys = ["api.bluez5.address", "device.string"];
 
     private static int CardNumber(IReadOnlyDictionary<string, string> properties, string key) =>
         properties.TryGetValue(key, out var text)

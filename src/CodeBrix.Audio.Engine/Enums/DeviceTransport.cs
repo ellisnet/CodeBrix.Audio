@@ -25,7 +25,8 @@ public enum DeviceTransport
     Pci = 2,
 
     /// <summary>
-    /// A Bluetooth device.
+    /// A Bluetooth device. <see cref="Structs.DeviceInfo.BluetoothAddress"/> carries its Bluetooth device address
+    /// where the platform reports it.
     /// </summary>
     Bluetooth = 3,
 

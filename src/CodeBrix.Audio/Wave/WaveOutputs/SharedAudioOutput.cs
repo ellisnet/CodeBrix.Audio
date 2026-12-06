@@ -120,8 +120,9 @@ public static class SharedAudioOutput
     /// each time the shared output starts (the first sound, and the first sound after a <see cref="Shutdown"/>),
     /// so a device plugged in since the last start is seen. Recognise the device by what does not change: its USB
     /// ids (<see cref="DeviceInfo.UsbVendorId"/>, <see cref="DeviceInfo.UsbProductId"/>,
-    /// <see cref="DeviceInfoExtensions.FindByUsbId"/>), its <see cref="DeviceInfo.HardwarePath"/>, or its
-    /// <see cref="DeviceInfo.OsDeviceId"/>; names are for showing to people. Returning null when the wanted
+    /// <see cref="DeviceInfoExtensions.FindByUsbId"/>), its <see cref="DeviceInfo.HardwarePath"/>, a Bluetooth
+    /// device's <see cref="DeviceInfo.BluetoothAddress"/> (<see cref="DeviceInfoExtensions.FindByBluetoothAddress"/>),
+    /// or its <see cref="DeviceInfo.OsDeviceId"/>; names are for showing to people. Returning null when the wanted
     /// device is absent plays on the default device instead:
     /// </para>
     /// <code>
