@@ -25,7 +25,7 @@ is required, so the app cannot silently test an arbitrary published dependency.
 The app reports the loaded Core assembly version in its results.
 
   python3 tests/CodeBrix.Audio.AndroidTests/run-device.py \
-    tests/CodeBrix.Audio.AndroidTests/bin/Release/net10.0-android36.1/com.codebrix.audio.coretests-Signed.apk \
+    tests/CodeBrix.Audio.AndroidTests/bin/Release/net11.0-android37.1/com.codebrix.audio.coretests-Signed.apk \
     --adb "$HOME/Android/Sdk/platform-tools/adb" --serial DEVICE_SERIAL \
     --result artifacts/vorbis-android/release-arm64.json
 
