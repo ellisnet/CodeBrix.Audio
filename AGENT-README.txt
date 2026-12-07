@@ -360,8 +360,9 @@ WHERE IT COMES FROM, PER PLATFORM (the bundled MiniAudioEngine):
       reports Transport = Unknown and no USB ids. Recognise devices there by
       OsDeviceId (below).
   Android (CodeBrix.Audio.Android): that package fills Transport from the
-      Android device type and the USB ids of a USB device it can match to an
-      attached USB audio device; see its own guide.
+      Android device type, the USB ids of a USB device it can match to an
+      attached USB audio device, and the BluetoothAddress of a Bluetooth
+      device when the application holds BLUETOOTH_CONNECT; see its own guide.
 
 Virtual devices (a null sink, a network sink, the default-device alias) are
 Unknown on every platform. Reading the identity never fails enumeration: what
