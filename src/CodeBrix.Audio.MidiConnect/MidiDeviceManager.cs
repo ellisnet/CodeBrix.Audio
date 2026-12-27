@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,16 +26,27 @@ public sealed class MidiDeviceManager : IDisposable
     public MidiDeviceManager() : this(CreateBackend()) { }
     internal MidiDeviceManager(IMidiBackend backend) => this.backend = backend;
 
+    // The Android backend lives in its own package, so that nothing in this one targets Android. This assembly
+    // therefore cannot reference it and finds it by name. The name is a constant passed straight to Type.GetType
+    // because that is the form the .NET trimmer understands: it keeps the type in a trimmed application.
+    internal const string AndroidPackageId = "CodeBrix.Audio.MidiConnect.Android.MitLicenseForever";
+    internal const string AndroidBackendTypeName = "CodeBrix.Audio.MidiConnect.Backends.Android.AndroidMidiBackend, CodeBrix.Audio.MidiConnect.Android";
+
     private static IMidiBackend CreateBackend()
     {
-#if ANDROID
-        return new Backends.Android.AndroidMidiBackend();
-#else
+        if (OperatingSystem.IsAndroid()) return CreateAndroidBackend(Type.GetType(AndroidBackendTypeName, throwOnError: false));
         if (OperatingSystem.IsWindows()) return new Backends.Windows.WinMmBackend();
         if (OperatingSystem.IsMacOS()) return new Backends.MacOS.CoreMidiBackend();
-        if (OperatingSystem.IsLinux() && !OperatingSystem.IsAndroid()) return new Backends.Linux.AlsaBackend();
-        throw new PlatformNotSupportedException("MidiConnect supports Windows, macOS, Linux and the Android-specific target on Android API 33 or newer.");
-#endif
+        if (OperatingSystem.IsLinux()) return new Backends.Linux.AlsaBackend();
+        throw new PlatformNotSupportedException("MidiConnect supports Windows, macOS and Linux, and Android API 33 or newer with the " + AndroidPackageId + " package.");
+    }
+
+    internal static IMidiBackend CreateAndroidBackend(
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type backendType)
+    {
+        if (backendType == null)
+            throw new PlatformNotSupportedException("MIDI devices on Android need the " + AndroidPackageId + " package. Add it to the Android application, at the same version as CodeBrix.Audio.MidiConnect.MitLicenseForever.");
+        return (IMidiBackend)Activator.CreateInstance(backendType);
     }
 
     /// <summary>Changes detected by Refresh or the watcher. Watcher notifications run on a worker thread.</summary>

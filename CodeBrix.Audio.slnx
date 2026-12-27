@@ -23,6 +23,7 @@
   <Project Path="src/CodeBrix.Audio.Desktop/CodeBrix.Audio.Desktop.csproj" />
   <Project Path="src/CodeBrix.Audio.Engine/CodeBrix.Audio.Engine.csproj" />
   <Project Path="src/CodeBrix.Audio.MidiConnect/CodeBrix.Audio.MidiConnect.csproj" />
+  <Project Path="src/CodeBrix.Audio.MidiConnect.Android/CodeBrix.Audio.MidiConnect.Android.csproj" />
   <Project Path="src/CodeBrix.Audio.ModestSynth/CodeBrix.Audio.ModestSynth.csproj" />
   <Project Path="src/CodeBrix.Audio.Sofa/CodeBrix.Audio.Sofa.csproj" />
 </Solution>

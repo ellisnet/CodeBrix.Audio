@@ -71,7 +71,7 @@ That package also carries **the instruments**. `GeneralMidiSynthesizer` plays a 
 
 ## CodeBrix.Audio.MidiConnect (add-on MIDI device package)
 
-Connects to physical MIDI devices for device control and note capture, and sends music out to the devices that accept it. It is published from this repository as its own package, `CodeBrix.Audio.MidiConnect.MitLicenseForever`, at the same version as CodeBrix.Audio, and depends on Core only. See [its README](https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.MidiConnect/README.md).
+Connects to physical MIDI devices for device control and note capture, and sends music out to the devices that accept it. It is published from this repository as its own package, `CodeBrix.Audio.MidiConnect.MitLicenseForever`, at the same version as CodeBrix.Audio, and depends on Core only. It covers Windows, macOS and Linux; Android applications add `CodeBrix.Audio.MidiConnect.Android.MitLicenseForever`, published from this repository at the same version. See [its README](https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.MidiConnect/README.md).
 
 ## CodeBrix.Audio.Sofa (add-on measured-HRTF package)
 

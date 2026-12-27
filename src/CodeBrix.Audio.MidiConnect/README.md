@@ -18,7 +18,7 @@ Note that the NuGet package ID and the namespace are different - there is no pac
 * NuGet package ID: `CodeBrix.Audio.MidiConnect.MitLicenseForever`
 * Assembly and namespace: `CodeBrix.Audio.MidiConnect` - i.e. `using CodeBrix.Audio.MidiConnect;`
 
-XML documentation (IntelliSense) ships alongside the assembly. The package targets `net10.0` and `net10.0-android` (Android 13 / API 33 and later).
+XML documentation (IntelliSense) ships alongside the assembly. The package targets `net10.0`. It runs on Windows, macOS and Linux as it is; an Android application adds `CodeBrix.Audio.MidiConnect.Android.MitLicenseForever` at the same version.
 
 The package pulls in the following automatically; no version pinning is needed in the consuming project:
 
@@ -34,7 +34,7 @@ To also synthesize or play audio through speakers, the application references `C
 | macOS | Intel x64, Apple Silicon ARM64 | Built-in CoreMIDI |
 | Linux, including 64-bit Raspberry Pi OS | x64, ARM64 | System ALSA `libasound.so.2` and accessible `/dev/snd/seq` |
 | Linux RISC-V | RISC-V 64, experimental | Same ALSA bindings; requires a compatible .NET 10 runtime |
-| Android 13+ | x64, ARM64 | Built-in Android MIDI framework; device must advertise `android.software.midi` |
+| Android 13+ | x64, ARM64 | Built-in Android MIDI framework, through the `CodeBrix.Audio.MidiConnect.Android.MitLicenseForever` package; device must advertise `android.software.midi` |
 
 Device-specific drivers or configuration may still be necessary. Bluetooth pairing and opening unregistered Bluetooth devices are outside this API; discovery lists the ports the system already exposes. No native MIDI binaries are bundled, and **the library never installs software.**
 

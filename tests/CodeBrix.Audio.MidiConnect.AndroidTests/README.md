@@ -8,7 +8,7 @@ dotnet build tests/CodeBrix.Audio.MidiConnect.AndroidTests/CodeBrix.Audio.MidiCo
 
 The Debug APK includes ARM64 and x64, requires Android 13/API 33 and `android.software.midi`, and carries its own virtual MIDI echo service. It checks byte order, a 5 KB fragmented SysEx, timestamp range, recording/export and three open/close cycles. It does not send to physical outputs or initialize audio playback.
 
-After permission, install `bin/Debug/net10.0-android/com.codebrix.midiconnect.tests-Signed.apk` on one selected device. Launch `com.codebrix.midiconnect.tests/.MainActivity` and tap **Run MIDI loopback test**, or pass boolean intent extra `autorun=true`. Read the `CodeBrixMidiTest` log tag for `RESULT: PASS` or a failure with its exception. Leave global logcat buffers intact. Force-stop only this test app when finished.
+After permission, install `bin/Debug/net11.0-android37.1/com.codebrix.midiconnect.tests-Signed.apk` on one selected device. Launch `com.codebrix.midiconnect.tests/.MainActivity` and tap **Run MIDI loopback test**, or pass boolean intent extra `autorun=true`. Read the `CodeBrixMidiTest` log tag for `RESULT: PASS` or a failure with its exception. Leave global logcat buffers intact. Force-stop only this test app when finished.
 
 Jeremy's devices at the start of this session:
 

@@ -38,6 +38,12 @@ AGENT-README FILES (consumer documentation, one per NuGet package)
       from this repository at the same version as CodeBrix.Audio, and packed
       with its own README.md.
 
+  src/CodeBrix.Audio.MidiConnect.Android/AGENT-README.txt
+      CodeBrix.Audio.MidiConnect.Android.MitLicenseForever - the Android backend
+      of the MIDI device add-on, added by Android applications only. Built and
+      published from this repository at the same version as CodeBrix.Audio, and
+      packed with its own README.md.
+
   src/CodeBrix.Audio.Sofa/AGENT-README.txt
       CodeBrix.Audio.Sofa.MitLicenseForever - the measured-HRTF add-on:
       reading SOFA (AES69) SimpleFreeFieldHRIR files with a managed reader for
@@ -67,6 +73,8 @@ GENERAL
       The nuget.org page of CodeBrix.Audio.ModestSynth.MitLicenseForever.
   src/CodeBrix.Audio.MidiConnect/README.md
       The nuget.org page of CodeBrix.Audio.MidiConnect.MitLicenseForever.
+  src/CodeBrix.Audio.MidiConnect.Android/README.md
+      The nuget.org page of CodeBrix.Audio.MidiConnect.Android.MitLicenseForever.
   src/CodeBrix.Audio.Sofa/README.md
       The nuget.org page of CodeBrix.Audio.Sofa.MitLicenseForever.
   README-INDEX.txt

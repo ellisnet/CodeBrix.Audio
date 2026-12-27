@@ -3,6 +3,8 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Xml.Linq;
 using CodeBrix.Audio.Wave;
 using SilverAssertions;
@@ -35,6 +37,7 @@ public class PackageVersionTests
     private const string CorePackageId = "CodeBrix.Audio.Core.MitLicenseForever";
     private const string AddOnPackageId = "CodeBrix.Audio.MidiConnect.MitLicenseForever";
     private const string AddOnAssemblyName = "CodeBrix.Audio.MidiConnect";
+    private const string AndroidAssemblyName = "CodeBrix.Audio.MidiConnect.Android";
 
     [Fact]
     public void The_add_on_depends_only_on_the_core_at_exactly_the_version_that_was_built()
@@ -52,14 +55,100 @@ public class PackageVersionTests
         XElement[] groups = nuspec.Descendants(ns + "group").ToArray();
 
         //Assert
-        groups.Should().HaveCount(2);
-        foreach (var group in groups)
+        groups.Should().ContainSingle();
+        ((string)groups[0].Attribute("targetFramework")).Should().Be("net10.0");
+        groups[0].Elements(ns + "dependency").Should().ContainSingle();
+        var dependency = groups[0].Element(ns + "dependency");
+        ((string)dependency.Attribute("id")).Should().Be(CorePackageId);
+        ((string)dependency.Attribute("version")).Should().Be(coreVersion);
+    }
+
+    [Fact]
+    public void The_add_on_package_contains_nothing_for_android()
+    {
+        //Arrange
+        string nupkg = FindPackage("CodeBrix.Audio.MidiConnect", AddOnPackageId, AddOnVersion());
+        Assert.SkipWhen(nupkg == null, "No " + AddOnPackageId + " package was found; nothing to check.");
+
+        //Act
+        string[] entries;
+        using (ZipArchive archive = ZipFile.OpenRead(nupkg))
         {
-            group.Elements(ns + "dependency").Should().ContainSingle();
-            var dependency = group.Element(ns + "dependency");
-            ((string)dependency.Attribute("id")).Should().Be(CorePackageId);
-            ((string)dependency.Attribute("version")).Should().Be(coreVersion);
+            entries = archive.Entries.Select(e => e.FullName).ToArray();
         }
+
+        //Assert
+        // A desktop developer gets this package, so Android belongs in the .Android package only.
+        entries.Where(e => e.Contains("android", StringComparison.OrdinalIgnoreCase)).Should().BeEmpty();
+        entries.Where(e => e.StartsWith("lib/", StringComparison.Ordinal))
+            .All(e => e.StartsWith("lib/net10.0/", StringComparison.Ordinal)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_android_package_depends_only_on_the_add_on_at_the_same_version()
+    {
+        //Arrange
+        string version = AddOnVersion();
+        string nupkg = FindPackage(AndroidAssemblyName, MidiDeviceManager.AndroidPackageId, version);
+        Assert.SkipWhen(nupkg == null,
+            "No " + MidiDeviceManager.AndroidPackageId + "." + version + ".nupkg was found; nothing to check.");
+
+        //Act
+        XElement nuspec = ReadNuspec(nupkg, MidiDeviceManager.AndroidPackageId);
+        XNamespace ns = nuspec.Name.Namespace;
+        XElement[] groups = nuspec.Descendants(ns + "group").ToArray();
+
+        //Assert
+        groups.Should().ContainSingle();
+        ((string)groups[0].Attribute("targetFramework")).Should().Be("net11.0-android37.1");
+        groups[0].Elements(ns + "dependency").Should().ContainSingle();
+        var dependency = groups[0].Element(ns + "dependency");
+        ((string)dependency.Attribute("id")).Should().Be(AddOnPackageId);
+        ((string)dependency.Attribute("version")).Should().Be(version);
+    }
+
+    [Fact]
+    public void The_android_assembly_has_the_backend_the_device_manager_looks_up_by_name()
+    {
+        //Arrange
+        string version = AddOnVersion();
+        string nupkg = FindPackage(AndroidAssemblyName, MidiDeviceManager.AndroidPackageId, version);
+        Assert.SkipWhen(nupkg == null,
+            "No " + MidiDeviceManager.AndroidPackageId + "." + version + ".nupkg was found; nothing to check.");
+        string[] name = MidiDeviceManager.AndroidBackendTypeName.Split(", ");
+        int dot = name[0].LastIndexOf('.');
+
+        //Act
+        // Read as metadata: an Android assembly cannot be loaded on a desktop.
+        var bytes = new MemoryStream();
+        using (ZipArchive archive = ZipFile.OpenRead(nupkg))
+        using (Stream stream = archive.GetEntry("lib/net11.0-android37.1/" + name[1] + ".dll").Open())
+        {
+            stream.CopyTo(bytes);
+        }
+        bytes.Position = 0;
+        using var pe = new PEReader(bytes);
+        MetadataReader reader = pe.GetMetadataReader();
+        TypeDefinition backend = reader.TypeDefinitions.Select(h => reader.GetTypeDefinition(h)).Single(t =>
+            reader.GetString(t.Namespace) == name[0][..dot] && reader.GetString(t.Name) == name[0][(dot + 1)..]);
+        MethodDefinition[] constructors = backend.GetMethods().Select(h => reader.GetMethodDefinition(h))
+            .Where(m => reader.GetString(m.Name) == ".ctor").ToArray();
+
+        //Assert
+        reader.GetString(reader.GetAssemblyDefinition().Name).Should().Be(name[1]);
+        constructors.Should().ContainSingle();
+        constructors[0].GetParameters().Count.Should().Be(0);
+        (constructors[0].Attributes & MethodAttributes.MemberAccessMask).Should().Be(MethodAttributes.Public);
+    }
+
+    [Fact]
+    public void Android_without_its_package_fails_naming_the_package_to_add()
+    {
+        //Arrange, Act
+        var exception = Assert.Throws<PlatformNotSupportedException>(() => MidiDeviceManager.CreateAndroidBackend(null));
+
+        //Assert
+        exception.Message.Should().Contain("CodeBrix.Audio.MidiConnect.Android.MitLicenseForever");
     }
 
     [Fact]

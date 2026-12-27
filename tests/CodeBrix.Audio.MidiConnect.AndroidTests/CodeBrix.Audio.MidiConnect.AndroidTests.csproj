@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0-android</TargetFramework>
+    <TargetFramework>net11.0-android37.1</TargetFramework>
     <OutputType>Exe</OutputType>
     <SupportedOSPlatformVersion>33.0</SupportedOSPlatformVersion>
     <ApplicationId>com.codebrix.midiconnect.tests</ApplicationId>
@@ -12,6 +12,6 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/CodeBrix.Audio.MidiConnect/CodeBrix.Audio.MidiConnect.csproj" />
+    <ProjectReference Include="../../src/CodeBrix.Audio.MidiConnect.Android/CodeBrix.Audio.MidiConnect.Android.csproj" />
   </ItemGroup>
 </Project>

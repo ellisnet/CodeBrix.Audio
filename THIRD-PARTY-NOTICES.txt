@@ -1,9 +1,10 @@
 THIRD-PARTY SOFTWARE NOTICES AND INFORMATION
 
-This file is packed into all five packages built from this repository -
+This file is packed into every package built from this repository -
 CodeBrix.Audio.Core.MitLicenseForever, CodeBrix.Audio.MitLicenseForever,
 CodeBrix.Audio.ModestSynth.MitLicenseForever,
-CodeBrix.Audio.MidiConnect.MitLicenseForever and
+CodeBrix.Audio.MidiConnect.MitLicenseForever,
+CodeBrix.Audio.MidiConnect.Android.MitLicenseForever and
 CodeBrix.Audio.Sofa.MitLicenseForever - and is the authoritative
 provenance record for all of them.
 
@@ -50,6 +51,15 @@ assembly:
                             alongside original CodeBrix code. It binds to the
                             operating system's MIDI services; no native MIDI
                             library or external device driver is bundled.
+
+The CodeBrix.Audio.MidiConnect.Android.MitLicenseForever NuGet package ships
+one assembly:
+
+  * CodeBrix.Audio.MidiConnect.Android — the Android backend of
+                            CodeBrix.Audio.MidiConnect. Includes the Android
+                            adaptation from managed-midi (entry 8), alongside
+                            original CodeBrix code. It uses Android's own MIDI
+                            service; no native library is bundled.
 
 The CodeBrix.Audio.Sofa.MitLicenseForever NuGet package ships one assembly:
 
@@ -652,7 +662,8 @@ CodeBrix.Audio's own MIT license:
     synthesis, published FM algorithm charts, and the standard textbook forms of
     the creative effects. No synthesizer's source was used or adapted, and it
     carries no third-party code.
-  * CodeBrix.Audio.MidiConnect (src/CodeBrix.Audio.MidiConnect/) includes the
+  * CodeBrix.Audio.MidiConnect (src/CodeBrix.Audio.MidiConnect/, with its Android
+    backend in src/CodeBrix.Audio.MidiConnect.Android/) includes the
     NAudio and managed-midi adaptations identified in entries 1 and 8. The
     streaming parser, recording, playback, Linux bindings, tests and harnesses
     are original CodeBrix code. Linux interop was independently authored from
@@ -686,7 +697,7 @@ Destination:
   src/CodeBrix.Audio.MidiConnect/MidiDeviceManager.cs
   src/CodeBrix.Audio.MidiConnect/Internal/BackendContracts.cs
   src/CodeBrix.Audio.MidiConnect/Backends/MacOS/CoreMidiBackend.cs
-  src/CodeBrix.Audio.MidiConnect/Backends/Android/AndroidMidiBackend.cs
+  src/CodeBrix.Audio.MidiConnect.Android/Backends/Android/AndroidMidiBackend.cs
 
 The input/output-access separation and platform connection designs informed
 these implementations. They have been substantially rewritten: owned message

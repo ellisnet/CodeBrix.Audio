@@ -1,0 +1,74 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    CodeBrix.Audio.MidiConnect.Android - the Android backend of CodeBrix.Audio.MidiConnect, on the
+    MIDI service built into Android 13 (API 33) and later. It is published as its own package, at
+    the SAME version as CodeBrix.Audio.MidiConnect (see Directory.Build.props at the repo root),
+    and depends on nothing but that package.
+
+    It has no public API. MidiDeviceManager, in CodeBrix.Audio.MidiConnect, finds
+    AndroidMidiBackend BY NAME (MidiDeviceManager.AndroidBackendTypeName), so the assembly name,
+    the type's namespace and name, and its public parameterless constructor are fixed: renaming any
+    of them breaks MIDI on Android without breaking the build. PackageVersionTests checks them.
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net11.0-android37.1</TargetFramework>
+    <SupportedOSPlatformVersion>33.0</SupportedOSPlatformVersion>
+    <AssemblyName>CodeBrix.Audio.MidiConnect.Android</AssemblyName>
+    <RootNamespace>CodeBrix.Audio.MidiConnect</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Version: 1.<years since 2026>.<day of year>.<minute of day>, computed once for the whole
+       repository in Directory.Build.props at the repo root. This package and
+       CodeBrix.Audio.MidiConnect.MitLicenseForever carry the same version by construction, which is
+       what makes the ProjectReference below emit a dependency that resolves exactly. -->
+  <PropertyGroup>
+    <Version>$(BuildVersion)</Version>
+    <AssemblyVersion>$(BuildVersion)</AssemblyVersion>
+    <FileVersion>$(BuildVersion)</FileVersion>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <PackageId>CodeBrix.Audio.MidiConnect.Android.MitLicenseForever</PackageId>
+    <Product>CodeBrix.Audio.MidiConnect.Android</Product>
+    <Title>CodeBrix.Audio.MidiConnect.Android</Title>
+    <Authors>Jeremy Ellis</Authors>
+    <Description>Adds Android support to CodeBrix.Audio.MidiConnect: discovering MIDI devices, capturing the notes a player performs, and sending music out to the devices that accept it, through the MIDI service built into Android 13 and later. Add it to your Android application; there is nothing to call or configure.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ellisnet/CodeBrix.Audio</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ellisnet/CodeBrix.Audio</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageIcon>icon-codebrix-128.png</PackageIcon>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <Copyright>Copyright (c) 2026 Jeremy Ellis and contributors</Copyright>
+    <!-- Off during `dotnet pack`, so that pack builds first; see CodeBrix.Audio.csproj. -->
+    <GeneratePackageOnBuild Condition="'$(_IsPacking)' != 'true'">true</GeneratePackageOnBuild>
+    <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+    <IsPackable>true</IsPackable>
+    <PackageTags>audio;midi;midi-device;midi-input;midi-output;controller;keyboard;note-capture;android;CodeBrix</PackageTags>
+  </PropertyGroup>
+
+  <!--
+    The icon and the third-party notices come from the repo root and cover every package; the
+    README and the agent guide are this package's OWN.
+  -->
+  <ItemGroup>
+    <None Include="..\..\icon-codebrix-128.png" Pack="true" PackagePath="" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="AGENT-README.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <!--
+    An ORDINARY ProjectReference, deliberately: pack turns it into a NuGet dependency on
+    CodeBrix.Audio.MidiConnect.MitLicenseForever at the version that project produced in this same
+    build. The backend implements that assembly's INTERNAL interfaces (InternalsVisibleTo), so the
+    two packages are only valid together at one version. Do not add PrivateAssets="all" here.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\CodeBrix.Audio.MidiConnect\CodeBrix.Audio.MidiConnect.csproj" />
+  </ItemGroup>
+
+</Project>

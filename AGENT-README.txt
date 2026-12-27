@@ -138,6 +138,13 @@ ADD-ON PACKAGES IN THE FAMILY
       CodeBrix.Audio. Its guide is at
       https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.MidiConnect/AGENT-README.txt
 
+  CodeBrix.Audio.MidiConnect.Android.MitLicenseForever
+      The Android backend of MidiConnect, for Android 13 (API 33) and newer.
+      An Android application adds it beside MidiConnect, at the same version;
+      there is nothing to call. Desktop applications never need it. Built and
+      published from THIS repository. Its guide is at
+      https://github.com/ellisnet/CodeBrix.Audio/blob/main/src/CodeBrix.Audio.MidiConnect.Android/AGENT-README.txt
+
   CodeBrix.Audio.Sofa.MitLicenseForever
       Adds MEASURED HEAD-RELATED TRANSFER FUNCTIONS to the spatial scene: load
       a SOFA (AES69) file of the SimpleFreeFieldHRIR convention and set it as

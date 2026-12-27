@@ -5,8 +5,10 @@ AGENT-README: CodeBrix.Audio.MidiConnect.MitLicenseForever
 PURPOSE AND DEPENDENCIES
 ========================
 MIDI 1.0 physical/registered virtual device I/O, recording, and timed device
-playback. Targets net10.0 and net10.0-android (API 33+). The only NuGet dependency
+playback. Targets net10.0, for Windows, macOS and Linux. The only NuGet dependency
 is CodeBrix.Audio.Core.MitLicenseForever, produced at the same build version.
+ANDROID APPLICATIONS also add CodeBrix.Audio.MidiConnect.Android.MitLicenseForever
+at the same version; desktop applications never need it.
 Do NOT reference the desktop audio package just to use MIDI. For synthesized or
 PCM audio output the consumer independently selects CodeBrix.Audio.MitLicenseForever
 or CodeBrix.Audio.Android.ApacheLicenseForever. No audio initialization is needed
@@ -21,8 +23,10 @@ macOS x64/ARM64: built-in CoreMIDI/CoreFoundation.
 Linux x64/ARM64: system libasound.so.2 and accessible ALSA sequencer /dev/snd/seq.
 Linux RISC-V 64: same LP64 bindings, experimental; needs compatible .NET runtime.
 Android x64/ARM64: Android 13/API 33+, android.software.midi feature required.
-Use the Android TFM so NuGet selects the Android implementation. A net10.0-only
-assembly executing on Android reports unsupported platform rather than loading ALSA.
+The Android backend is in the package
+CodeBrix.Audio.MidiConnect.Android.MitLicenseForever (net11.0-android37.1). Add it to
+the Android application project; there is nothing to call. Without it, creating a
+MidiDeviceManager on Android throws PlatformNotSupportedException naming that package.
 Individual devices can require drivers. Bluetooth pairing/opening unregistered
 Bluetooth devices is outside the API. MIDI 2.0/UMP is not supported.
 

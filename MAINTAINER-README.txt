@@ -10,7 +10,7 @@ in this file is needed to use the package.
 
 PURPOSE AND SCOPE
 =================
-This repository produces FIVE MIT NuGet packages at one shared version:
+This repository produces these MIT NuGet packages at one shared version:
 
   CodeBrix.Audio.Core.MitLicenseForever (src/CodeBrix.Audio/)
       Owns CodeBrix.Audio.dll and CodeBrix.Audio.Engine.dll, preserving their
@@ -21,8 +21,12 @@ This repository produces FIVE MIT NuGet packages at one shared version:
   CodeBrix.Audio.ModestSynth.MitLicenseForever (src/CodeBrix.Audio.ModestSynth/)
       Synthesis assembly; depends on Core. Its own README/AGENT-README are packed.
   CodeBrix.Audio.MidiConnect.MitLicenseForever (src/CodeBrix.Audio.MidiConnect/)
-      Physical MIDI device assembly; depends on Core. Its own README/AGENT-README
-      are packed.
+      Physical MIDI device assembly for Windows, macOS and Linux; depends on Core.
+      Its own README/AGENT-README are packed. Contains NOTHING for Android.
+  CodeBrix.Audio.MidiConnect.Android.MitLicenseForever
+      (src/CodeBrix.Audio.MidiConnect.Android/)
+      The Android backend of MidiConnect; depends on MidiConnect. Its own
+      README/AGENT-README are packed.
   CodeBrix.Audio.Sofa.MitLicenseForever (src/CodeBrix.Audio.Sofa/)
       Measured-HRTF assembly (SOFA files through Core's head-related seam);
       depends on Core. Its own README/AGENT-README are packed. Shaped exactly
@@ -69,6 +73,10 @@ REPOSITORY LAYOUT
   src/CodeBrix.Audio.MidiConnect/  the physical MIDI device add-on - its OWN
                                  package, packed with its own README.md and
                                  AGENT-README.txt exactly as ModestSynth is
+  src/CodeBrix.Audio.MidiConnect.Android/  the Android backend of MidiConnect -
+                                 its OWN package, net11.0-android37.1; the only
+                                 project in the solution that needs the .NET
+                                 Android workload
   src/CodeBrix.Audio.Sofa/       the measured-HRTF (SOFA) add-on - its OWN
                                  package, packed with its own README.md and
                                  AGENT-README.txt exactly as ModestSynth is
@@ -2444,19 +2452,18 @@ THE ADD-ON'S SIDE OF THE JOIN
     here", and every_listed_feature_has_a_status asks it with a NULL registry so
     that running both test assemblies in one process cannot make it lie.
 
-  All four packages are published together at one version - see PACKAGING AND
-  PUBLISHING, "FOUR PACKAGES, ONE VERSION, PUBLISHED TOGETHER". The add-on's own
+  All packages are published together at one version - see PACKAGING AND
+  PUBLISHING, "ONE VERSION, PUBLISHED TOGETHER". The add-on's own
   README.md and AGENT-README.txt are what its package carries; the repo-root pair
   stay CodeBrix.Audio's.
 
 PACKAGING AND PUBLISHING
 ========================
-  FIVE PACKAGES, ONE VERSION, PUBLISHED TOGETHER. Build Core, Desktop,
-  ModestSynth, MidiConnect and Sofa with one explicit BuildVersion. Publish in
-  that order - Core first, then Desktop, ModestSynth, MidiConnect and Sofa. Do
-  not publish dependents until that Core version resolves publicly. The first
-  nuget.org publish of the new CodeBrix.Audio.Sofa.MitLicenseForever id is
-  Jeremy's to make. Publishing remains Jeremy's responsibility; agents must not
+  ONE VERSION, PUBLISHED TOGETHER. Build Core, Desktop, ModestSynth,
+  MidiConnect, MidiConnect.Android and Sofa with one explicit BuildVersion.
+  Publish in that order. Do not publish dependents until that Core version
+  resolves publicly, nor MidiConnect.Android until that MidiConnect version
+  does. The first nuget.org publish of a new package id is Jeremy's to make. Publishing remains Jeremy's responsibility; agents must not
   commit or push changes.
 
   Core nupkg (CodeBrix.Audio.Core.MitLicenseForever):
@@ -2492,12 +2499,23 @@ PACKAGING AND PUBLISHING
     Depends on Core ONLY - never on the desktop package - at the shared version,
     through its ordinary ProjectReference.
     lib/net10.0/CodeBrix.Audio.MidiConnect.dll and .xml.
-    Also lib/net10.0-android<SDK API>/CodeBrix.Audio.MidiConnect.dll and .xml,
-    with the Android API33 minimum encoded in the assembly. Both framework
-    dependency groups contain Core only. Requires the installed .NET Android
-    workload to build/pack both targets; do not install workloads automatically.
-    Uses its own README.md and AGENT-README.txt via explicit None Remove/Include:
-    the multi-target outer build has no default None glob to Update.
+    net10.0 is the only target, and the package holds NOTHING for Android: a
+    desktop developer must never meet an Android target, file or workload message
+    because of it. PackageVersionTests checks the package for this.
+    Uses its own README.md and AGENT-README.txt via None Update.
+
+  MidiConnect.Android nupkg (CodeBrix.Audio.MidiConnect.Android.MitLicenseForever):
+    Depends on MidiConnect ONLY, at the shared version, through its ordinary
+    ProjectReference.
+    lib/net11.0-android37.1/CodeBrix.Audio.MidiConnect.Android.dll and .xml, with
+    the Android API 33 minimum encoded in the assembly. No public API.
+    MidiDeviceManager finds the backend BY NAME (AndroidBackendTypeName), so do
+    not rename the assembly, the type or its namespace; PackageVersionTests
+    checks them. It implements MidiConnect's internal interfaces, which is why
+    the two are only valid together at one version.
+    Building it, and so building CodeBrix.Audio.slnx, requires the installed .NET
+    Android workload; do not install workloads automatically.
+    Uses its own README.md and AGENT-README.txt via None Update.
 
   Sofa nupkg (CodeBrix.Audio.Sofa.MitLicenseForever):
     Depends on Core ONLY - never on the desktop package - at the shared version,
@@ -2538,7 +2556,7 @@ build, including the inner project-reference builds:
 
     dotnet build CodeBrix.Audio.slnx -c Release -p:BuildVersion=1.0.249.640
 
-`dotnet pack` with the same arguments produces the same five packages and
+`dotnet pack` with the same arguments produces the same packages and
 builds first: the packable csproj files turn GeneratePackageOnBuild off while
 `dotnet pack` runs, because NuGet's Pack target never builds a project that has
 it on (that was the NU5026 "file to be packed was not found" failure for
@@ -2549,7 +2567,7 @@ throwaway either way, and the projects agree in practice because the whole
 solution evaluates inside a second.
 
 Publishing follows the family rule: tag the repository at the version that was
-published, so the latest git tag and the latest nuget.org version agree. All five
+published, so the latest git tag and the latest nuget.org version agree. All
 packages are published at that one version and the tag names it once.
 
 DOWNSTREAM. CodeBrix.Audio.Opus.BsdLicenseForever pins Core through CodeBrixAudioCoreVersion
@@ -3272,8 +3290,9 @@ These conventions govern the CodeBrix.Audio assembly and its tests. They do NOT
 govern CodeBrix.Audio.Engine, which keeps the upstream project's own settings -
 see MAINTAINING CODEBRIX.AUDIO.ENGINE above.
 
-  - Core target framework net10.0 only. MidiConnect intentionally adds
-    net10.0-android for API33+ platform bindings; keep that exception in the add-on.
+  - Target framework net10.0 only, except src/CodeBrix.Audio.MidiConnect.Android,
+    which is net11.0-android37.1 only. Never multi-target a package to add Android:
+    Android code goes in its own .Android package.
   - Nullable reference types are OFF. Do NOT add `?` to reference types and do
     NOT use the null-forgiveness `!` operator. Value-type nullables (int?,
     bool?, enum?) are fine.

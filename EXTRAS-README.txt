@@ -4,10 +4,11 @@ Samples, tools and other content in this repository that is not part of a NuGet
 package
 ================================================================================
 
-This repository ships five NuGet packages - CodeBrix.Audio.MitLicenseForever,
+This repository ships these NuGet packages - CodeBrix.Audio.MitLicenseForever,
 CodeBrix.Audio.Core.MitLicenseForever, and the
 CodeBrix.Audio.ModestSynth.MitLicenseForever,
-CodeBrix.Audio.MidiConnect.MitLicenseForever and
+CodeBrix.Audio.MidiConnect.MitLicenseForever,
+CodeBrix.Audio.MidiConnect.Android.MitLicenseForever and
 CodeBrix.Audio.Sofa.MitLicenseForever add-ons. Everything below is
 samples, developer tooling and test data: none of it is packed, and none of it
 is needed to consume any of the packages.

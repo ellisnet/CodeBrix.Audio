@@ -6,20 +6,19 @@
     devices that accept it. It is published as its own package, at the SAME version as
     CodeBrix.Audio (see Directory.Build.props at the repo root), and depends on nothing but
     CodeBrix.Audio.Core.
+
+    net10.0 ONLY, for Windows, macOS and Linux. NEVER add an Android target here: a desktop
+    developer must not meet anything about Android in this package. The Android backend is a
+    package of its own, src/CodeBrix.Audio.MidiConnect.Android/.
   -->
 
   <PropertyGroup>
-    <TargetFrameworks>net10.0;net10.0-android</TargetFrameworks>
-    <SupportedOSPlatformVersion Condition="'$(TargetFramework)' == 'net10.0-android'">33.0</SupportedOSPlatformVersion>
+    <TargetFramework>net10.0</TargetFramework>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>CodeBrix.Audio.MidiConnect</AssemblyName>
     <RootNamespace>CodeBrix.Audio.MidiConnect</RootNamespace>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
-
-  <ItemGroup Condition="'$(TargetFramework)' != 'net10.0-android'">
-    <Compile Remove="Backends/Android/**/*.cs" />
-  </ItemGroup>
 
   <!-- Version: 1.<years since 2026>.<day of year>.<minute of day>, computed once for the whole
        repository in Directory.Build.props at the repo root. This package and
@@ -53,15 +52,13 @@
 
   <!--
     The icon and the third-party notices come from the repo root and cover every package; the
-    README and the agent guide are this package's OWN. The multi-target outer build has
-    no default None glob, so remove/include makes these explicit there while avoiding
-    duplicates in inner framework builds.
+    README and the agent guide are this package's OWN.
   -->
   <ItemGroup>
     <None Include="..\..\icon-codebrix-128.png" Pack="true" PackagePath="" />
     <None Include="..\..\THIRD-PARTY-NOTICES.txt" Pack="true" PackagePath="" />
-    <None Remove="README.md;AGENT-README.txt" />
-    <None Include="README.md;AGENT-README.txt" Pack="true" PackagePath="" />
+    <None Update="README.md" Pack="true" PackagePath="" />
+    <None Update="AGENT-README.txt" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <!--

@@ -8,8 +8,8 @@
   </PropertyGroup>
 
   <!-- Version: 1.<years since 2026>.<day of year>.<minute of day>, computed once for the whole
-       repository in Directory.Build.props at the repo root. All four packages this repository
-       publishes read the same $(BuildVersion) from there; see that file for the full rationale
+       repository in Directory.Build.props at the repo root. Every package this repository
+       publishes reads the same $(BuildVersion) from there; see that file for the full rationale
        and MAINTAINER-README.txt, "PACKAGING AND PUBLISHING", for how a publish pins it. -->
   <PropertyGroup>
     <Version>$(BuildVersion)</Version>
