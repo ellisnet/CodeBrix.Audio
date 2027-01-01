@@ -8,6 +8,7 @@ using CodeBrix.Audio.Engine.Backends.MiniAudio;
 using CodeBrix.Audio.Engine.Enums;
 using CodeBrix.Audio.Engine.Interfaces;
 using CodeBrix.Audio.Engine.Structs;
+using CodeBrix.Audio.Engine.Utils;
 
 namespace CodeBrix.Audio.Wave;
 
@@ -32,10 +33,20 @@ namespace CodeBrix.Audio.Wave;
 /// rejected (see <see cref="WaveOutEvent.Init"/>); pre-convert such sources, or standardise on one
 /// rate.
 /// </para>
+/// <para>
+/// An application that leaves the screen on a battery-powered device calls <see cref="Suspend"/>, and
+/// <see cref="Resume"/> when it is back: a device that is open and running plays silence when nothing
+/// sounds, and that alone keeps an Android device from going to sleep.
+/// </para>
 /// </remarks>
 public static class SharedAudioOutput
 {
     private static readonly object Gate = new object();
+
+    // Serialises Suspend, Resume and Shutdown, which stop and start the device OUTSIDE Gate: stopping waits
+    // for the render callback, and a player's end-of-track handler in that callback may need Gate. Always
+    // taken before Gate, never while holding it.
+    private static readonly object LifecycleGate = new object();
     private static readonly List<WaveOutEvent> Players = new List<WaveOutEvent>();
     private static readonly List<ICodecFactory> ExtraCodecFactories = new List<ICodecFactory>();
     private static readonly List<IPacketCodecFactory> ExtraPacketCodecFactories = new List<IPacketCodecFactory>();
@@ -50,6 +61,7 @@ public static class SharedAudioOutput
     private static bool _invokingExtension;
     private static Timer _sweepTimer;
     private static bool _running;
+    private static bool _suspended;
 
     private static int _configuredSampleRate;
     private static int _configuredChannels = 2;
@@ -206,10 +218,19 @@ public static class SharedAudioOutput
             throw new InvalidOperationException("Configure the shared playback device before playback starts.");
     }
 
-    /// <summary>Whether the shared engine and playback device are currently running.</summary>
+    /// <summary>
+    /// Whether the shared engine and playback device exist. They still do while the output is suspended
+    /// (see <see cref="IsSuspended"/>), although the device makes no sound then.
+    /// </summary>
     public static bool IsRunning
     {
         get { lock (Gate) { return _running; } }
+    }
+
+    /// <summary>Whether <see cref="Suspend"/> was called and neither <see cref="Resume"/> nor <see cref="Shutdown"/> since.</summary>
+    public static bool IsSuspended
+    {
+        get { lock (Gate) { return _suspended; } }
     }
 
     /// <summary>
@@ -577,12 +598,143 @@ public static class SharedAudioOutput
     }
 
     /// <summary>
+    /// Stops the playback device and keeps everything else: every player stays as it is, and goes on from the
+    /// same place after <see cref="Resume"/>. For an application that goes to the background.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A running device plays silence when no player sounds, which costs power; on Android the system also
+    /// keeps the processor awake for it, with the screen off too. Pausing the players does not change that,
+    /// suspending the output does.
+    /// </para>
+    /// <para>
+    /// Time stands still for every player meanwhile, also for one that is started while the output is
+    /// suspended: it is heard after <see cref="Resume"/>, and no end-of-playback event arrives before. Calling
+    /// this before the first sound is allowed; the device is then opened but not started. A second call does
+    /// nothing. <see cref="Shutdown"/> ends the suspension.
+    /// </para>
+    /// <para>
+    /// Call it from a control thread, never from an audio callback: it waits for the callback to finish.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Called from a shared-output extension.</exception>
+    public static void Suspend()
+    {
+        lock (Gate) { ThrowIfInvokingExtension(); }
+
+        lock (LifecycleGate)
+        {
+            AudioPlaybackDevice device;
+            lock (Gate)
+            {
+                if (_suspended)
+                {
+                    return;
+                }
+                _suspended = true;
+                _sweepTimer?.Change(Timeout.Infinite, Timeout.Infinite);
+                device = _device;
+            }
+
+            device?.Stop();
+        }
+    }
+
+    /// <summary>
+    /// Starts the playback device again after <see cref="Suspend"/>; every player goes on where it was. Does
+    /// nothing when the output is not suspended.
+    /// </summary>
+    /// <remarks>
+    /// The device may be gone by now, for example headphones that were unplugged meanwhile. Then a new one is
+    /// opened, chosen as at the first start (<see cref="UsePlaybackDeviceSelector"/>, otherwise the system's
+    /// default device), and the players move to it; an observer (<see cref="UseOutputObserver"/>) is called for
+    /// it. If that fails too, the exception reaches the caller and the output stays suspended, so that this can
+    /// be called again. Call it from a control thread, never from an audio callback.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">Called from a shared-output extension.</exception>
+    public static void Resume()
+    {
+        lock (Gate) { ThrowIfInvokingExtension(); }
+
+        lock (LifecycleGate)
+        {
+            AudioPlaybackDevice device;
+            lock (Gate)
+            {
+                if (!_suspended)
+                {
+                    return;
+                }
+                _suspended = false;
+                device = _device;
+            }
+
+            if (device == null)
+            {
+                return;
+            }
+
+            try
+            {
+                StartOrReplace(device);
+            }
+            catch (Exception)
+            {
+                lock (Gate) { _suspended = true; }
+                throw;
+            }
+
+            lock (Gate) { _sweepTimer?.Change(SweepIntervalMilliseconds, SweepIntervalMilliseconds); }
+        }
+    }
+
+    // Starts the device, or a new one in its place when it does not start any more. Runs under LifecycleGate.
+    private static void StartOrReplace(AudioPlaybackDevice device)
+    {
+        try
+        {
+            device.Start();
+            return;
+        }
+        catch (Exception)
+        {
+            // The device was disconnected while it was stopped; a new one is opened below.
+        }
+
+        AudioPlaybackDevice replacement;
+        IDisposable oldObservation;
+        lock (Gate)
+        {
+            replacement = OpenDevice(_engine, device.Format, out var observation);
+            replacement.MasterMixer.Volume = device.MasterMixer.Volume;
+            DeviceSwitcher.RestorePlaybackState(replacement, DeviceSwitcher.PreservePlaybackState(device));
+            oldObservation = _outputObservation;
+            _outputObservation = observation;
+            _device = replacement;
+        }
+
+        try { oldObservation?.Dispose(); } catch (Exception) { /* teardown remains best effort */ }
+        try { device.Dispose(); } catch (Exception) { /* best effort */ }
+        replacement.Start();
+    }
+
+    /// <summary>
     /// Stops and releases the shared engine, playback device, and sweep timer, and clears any format
     /// set by <see cref="Configure"/>. Any voices still in the mixer are dropped. Useful at application
     /// shutdown and for test isolation; the output restarts automatically (unconfigured) the next time
     /// a <see cref="WaveOutEvent"/> plays.
     /// </summary>
     public static void Shutdown()
+    {
+        lock (Gate) { ThrowIfInvokingExtension(); }
+
+        lock (LifecycleGate)
+        {
+            ShutdownCore();
+        }
+    }
+
+    private static void ShutdownCore()
     {
         Timer timer = null;
         AudioPlaybackDevice device = null;
@@ -596,6 +748,7 @@ public static class SharedAudioOutput
             // so a later start adopts the first sound's rate again unless the caller reconfigures.
             _configuredSampleRate = 0;
             _configuredChannels = 2;
+            _suspended = false;
 
             if (_running)
             {
@@ -699,27 +852,11 @@ public static class SharedAudioOutput
                     engine.RegisterPacketCodecFactory(packetFactory);
                 }
 
-                // The default device unless a selector chose one. Enumeration only happens when a selector
-                // is registered, so callers without one start exactly as before.
-                DeviceInfo? chosen = null;
-                if (_playbackDeviceSelector != null)
+                device = OpenDevice(engine, format, out observation);
+                if (!_suspended)
                 {
-                    engine.UpdateAudioDevicesInfo();
-                    var devices = Array.AsReadOnly(engine.PlaybackDevices ?? Array.Empty<DeviceInfo>());
-                    _invokingExtension = true;
-                    try { chosen = _playbackDeviceSelector(devices); }
-                    finally { _invokingExtension = false; }
+                    device.Start();
                 }
-
-                DeviceConfig config;
-                _invokingExtension = true;
-                try { config = _deviceConfigFactory?.Invoke(format); }
-                finally { _invokingExtension = false; }
-                device = engine.InitializePlaybackDevice(chosen, format, config);
-                _invokingExtension = true;
-                try { observation = _outputObserver?.Invoke(engine, device); }
-                finally { _invokingExtension = false; }
-                device.Start();
             }
             catch (Exception)
             {
@@ -732,10 +869,47 @@ public static class SharedAudioOutput
             _engine = engine;
             _device = device;
             _outputObservation = observation;
-            _sweepTimer = new Timer(Sweep, null, SweepIntervalMilliseconds, SweepIntervalMilliseconds);
+            int sweepInterval = _suspended ? Timeout.Infinite : SweepIntervalMilliseconds;
+            _sweepTimer = new Timer(Sweep, null, sweepInterval, sweepInterval);
             _running = true;
             return _device;
         }
+    }
+
+    // Opens the playback device of an engine, without starting it, and has the observer (if any) look at it.
+    // Runs under Gate. Leaves no device behind when it throws.
+    private static AudioPlaybackDevice OpenDevice(AudioEngine engine, AudioFormat format, out IDisposable observation)
+    {
+        // The default device unless a selector chose one. Enumeration only happens when a selector
+        // is registered, so callers without one start exactly as before.
+        DeviceInfo? chosen = null;
+        if (_playbackDeviceSelector != null)
+        {
+            engine.UpdateAudioDevicesInfo();
+            var devices = Array.AsReadOnly(engine.PlaybackDevices ?? Array.Empty<DeviceInfo>());
+            _invokingExtension = true;
+            try { chosen = _playbackDeviceSelector(devices); }
+            finally { _invokingExtension = false; }
+        }
+
+        DeviceConfig config;
+        _invokingExtension = true;
+        try { config = _deviceConfigFactory?.Invoke(format); }
+        finally { _invokingExtension = false; }
+
+        var device = engine.InitializePlaybackDevice(chosen, format, config);
+        _invokingExtension = true;
+        try
+        {
+            observation = _outputObserver?.Invoke(engine, device);
+        }
+        catch (Exception)
+        {
+            try { device.Dispose(); } catch (Exception) { /* preserve the observer's error */ }
+            throw;
+        }
+        finally { _invokingExtension = false; }
+        return device;
     }
 
     // Adds a player's voice to the master mixer and registers the player for end-of-stream sweeping.

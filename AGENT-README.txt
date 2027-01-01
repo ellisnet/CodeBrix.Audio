@@ -2560,7 +2560,9 @@ Playback (cross-platform, via the bundled engine):
   - SharedAudioOutput     : the one shared output WaveOutEvent, AudioFilePlayer and
                             PacketAudioPlayer mix into. Optional: Configure(sampleRate
                             [, channels]) once at start to pin the format; Shutdown() to
-                            release it.
+                            release it; Suspend()/Resume() to stop the device for a while
+                            and keep everything that plays (see "SUSPENDING THE SHARED
+                            OUTPUT" below).
                             The first sound may start it on any thread (a game loop, say)
                             and Shutdown may run on another (the UI thread): neither
                             changes the calling thread's COM state on Windows.
@@ -2617,6 +2619,34 @@ SILENT OUTPUT (TESTS, CI)
   the constant AudioPlaybackDevice.MutedSwitchName, and a device reports what it
   read as AudioPlaybackDevice.IsOutputMuted. CodeBrix.Platform PlayTests turn the
   switch on for every test run unless the run opts into sound.
+
+SUSPENDING THE SHARED OUTPUT (AN APPLICATION IN THE BACKGROUND)
+  The shared device runs from the first sound until Shutdown, also while nothing
+  plays: it then plays silence. On Android a running output keeps the device
+  awake, so an application that stays in the background should stop it:
+
+    SharedAudioOutput.Suspend();   // the application went to the background
+    SharedAudioOutput.Resume();    // it is in front again
+
+  Suspend stops the device and nothing else. Every player keeps its state and
+  its position, no event fires, and after Resume the sound goes on where it
+  was. Pausing the players first is not needed.
+
+    - IsSuspended tells whether the output is suspended. IsRunning stays true:
+      the device is open, only stopped.
+    - Both may be called at any time and more than once; a repeated call does
+      nothing. They do not count: one Resume ends the suspension.
+    - A player started while suspended is accepted and is heard after Resume,
+      also when it is the first one. Nothing opens the sound by surprise.
+    - Resume opens a new device if the old one cannot be started again (the
+      headphones it played on are gone, for example), and moves everything that
+      plays to it. If there is no device at all it throws, and the output stays
+      suspended: call it again later.
+    - Shutdown ends a suspension.
+    - Call them on a control thread, never in an audio callback or an observer.
+
+  Do not suspend when the application is meant to be heard in the background, as
+  a music player is. The library never suspends on its own.
 
 CONFIGURING AND OBSERVING THE ACTUAL SHARED OUTPUT
   SharedAudioOutput has optional, platform-neutral startup hooks. Register

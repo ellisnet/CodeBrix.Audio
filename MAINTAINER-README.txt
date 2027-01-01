@@ -2873,6 +2873,15 @@ does not depend on Android or claim an Android recovery event exists.
 BackendRegistrationTests fence the startup/configuration seam, observation,
 restart/failure cleanup, ordinary player routing and borrowed-stream ownership.
 
+SharedAudioOutput.Suspend and Resume stop and start the shared device for an
+application in the background (Android holds a wake lock for a running output,
+also a silent one). They, and Shutdown, run under LifecycleGate, which is taken
+before Gate and never while holding it: AudioPlaybackDevice.Stop waits for the
+render callback, and an end-of-track handler in that callback may take Gate, so
+the device is never stopped or started by Resume under Gate. A device that does
+not start again is replaced inside Resume (OpenDevice, DeviceSwitcher, the
+observer once more). SharedAudioOutputSuspendTests fence this.
+
 MAINTAINING CODEBRIX.AUDIO.ENGINE
 ---------------------------------
 PER-NATIVE LICENCE FILE (added 2026-08-29, Jeremy's family convention): every
